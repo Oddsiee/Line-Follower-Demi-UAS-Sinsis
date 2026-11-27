@@ -14,13 +14,10 @@ static int32_t clamp_i32(int32_t val, int32_t lo, int32_t hi)
 
 void SimpleFollow_Reset(SimpleFollow_Ctrl_t *ctrl, const Params_t *params)
 {
+    (void)params;
     if (ctrl == NULL) {
         return;
     }
-    float kp = (params != NULL) ? params->kp : DEFAULT_KP;
-    float ki = (params != NULL) ? params->ki : DEFAULT_KI;
-    float kd = (params != NULL) ? params->kd : DEFAULT_KD;
-    PID_Init(&ctrl->pid, kp, ki, kd, (float)MOTOR_CMD_MAX);
     ctrl->eff_speed = 0;
 }
 
@@ -31,6 +28,9 @@ void SimpleFollow_Step(SimpleFollow_Ctrl_t *ctrl,
                        bool running,
                        SimpleFollow_Out_t *out)
 {
+    (void)dt_ms;
+    (void)running;
+
     if (out == NULL) {
         return;
     }
@@ -40,7 +40,7 @@ void SimpleFollow_Step(SimpleFollow_Ctrl_t *ctrl,
     out->right      = 0;
     out->pos        = 0;
     out->eff_speed  = 0;
-    out->pid_out    = 0;
+    out->zone       = 0U;
     out->left_cnt   = 0U;
     out->right_cnt  = 0U;
     out->curve_flag = 0U;
@@ -73,9 +73,8 @@ void SimpleFollow_Step(SimpleFollow_Ctrl_t *ctrl,
         }
     }
 
-    /* Putih semua -> berhenti & reset PID */
+    /* Putih semua -> berhenti */
     if (sum_w == 0) {
-        PID_Reset(&ctrl->pid);
         ctrl->eff_speed = 0;
         return;
     }
@@ -86,64 +85,66 @@ void SimpleFollow_Step(SimpleFollow_Ctrl_t *ctrl,
     out->pos = (int16_t)pos;
 
     int32_t abs_pos    = (pos < 0) ? -pos : pos;
-    uint8_t active_cnt = (uint8_t)(out->left_cnt + out->right_cnt);
-
-    /* Perlambatan adaptif seketika saat mendeteksi belokan */
     uint8_t slow_pct   = Params_GetTurnSlow(params);
     int32_t turn_floor = (base_spd * (100 - (int32_t)slow_pct)) / 100;
     if ((slow_pct > 0U) && (base_spd >= SIMPLE_MIN_TURN_FLOOR) && (turn_floor < SIMPLE_MIN_TURN_FLOOR)) {
         turn_floor = SIMPLE_MIN_TURN_FLOOR;
     }
 
-    int32_t drop_num = 0;
-    if (outer_hit || (active_cnt >= 4U)) {
-        drop_num = 1000;
-    } else if (abs_pos > SIMPLE_SLOW_START_POS) {
-        drop_num = clamp_i32(
-            ((abs_pos - SIMPLE_SLOW_START_POS) * 1000) / (SIMPLE_SLOW_FULL_POS - SIMPLE_SLOW_START_POS),
-            0, 1000);
-    }
+    int32_t turn_outer = clamp_i32(base_spd - (((base_spd - turn_floor) * 35) / 100),
+                                   SIMPLE_MIN_SPEED, max_spd);
+    int32_t rev_lim    = (base_spd > 260) ? 260 : base_spd;
 
-    int32_t target_spd = base_spd - (((base_spd - turn_floor) * drop_num) / 1000);
+    uint8_t zone  = 0U;
+    int32_t outer = base_spd;
+    int32_t inner = base_spd;
 
-    /* Turun kecepatan seketika (asimetris), naik bertahap saat kembali ke lurus */
-    if (!running || (ctrl->eff_speed <= 0) || (target_spd <= (int32_t)ctrl->eff_speed)) {
-        ctrl->eff_speed = (int16_t)target_spd;
+    if (abs_pos <= 500) {
+        zone  = 0U;
+        outer = base_spd;
+        inner = base_spd;
+    } else if (abs_pos <= 1500) {
+        zone  = 1U;
+        outer = base_spd;
+        inner = (base_spd * 65) / 100;
+    } else if (abs_pos <= 2600) {
+        zone  = 2U;
+        outer = turn_outer;
+        inner = (base_spd * 25) / 100;
+    } else if (abs_pos <= 4000) {
+        int32_t rev = (base_spd * 20) / 100;
+        zone  = 3U;
+        outer = turn_outer;
+        inner = -((rev < 120) ? rev : 120);
     } else {
-        int32_t step = (int32_t)(dt_ms * 1.5f);
-        if (step < 1) {
-            step = 1;
-        }
-        int32_t next_spd = (int32_t)ctrl->eff_speed + step;
-        ctrl->eff_speed = (int16_t)((next_spd > target_spd) ? target_spd : next_spd);
+        int32_t rev = (base_spd * 55) / 100;
+        zone  = 4U;
+        outer = turn_outer;
+        inner = -((rev < rev_lim) ? rev : rev_lim);
     }
 
+    int32_t l;
+    int32_t r;
+    if (pos > 0) {
+        l = outer;
+        r = inner;
+    } else if (pos < 0) {
+        l = inner;
+        r = outer;
+    } else {
+        l = base_spd;
+        r = base_spd;
+    }
+
+    l = clamp_i32(l, -rev_lim, max_spd);
+    r = clamp_i32(r, -rev_lim, max_spd);
+
+    ctrl->eff_speed = (int16_t)outer;
     out->eff_speed  = ctrl->eff_speed;
-    out->curve_flag = (drop_num > 0) ? 1U : 0U;
+    out->zone       = zone;
+    out->curve_flag = (zone >= 2U) ? 1U : 0U;
 
-    /* Kontrol PID pada posisi garis */
-    PID_SetGains(&ctrl->pid, params->kp, params->ki, params->kd);
-    ctrl->pid.out_limit = (float)max_spd;
-
-    float corr_f;
-    if (running) {
-        corr_f = PID_Compute(&ctrl->pid, (float)pos, dt_ms);
-    } else {
-        PID_Reset(&ctrl->pid);
-        corr_f = params->kp * (float)pos;
-    }
-
-    int32_t corr = clamp_i32((int32_t)corr_f, -max_spd, max_spd);
-    out->pid_out = (int16_t)corr;
-
-    /* Saat belok terdeteksi, batasi roda luar agar tidak melebihi base_spd, dan batasi mundur (L298N safe) */
-    int32_t max_w = (out->curve_flag != 0U) ? base_spd : max_spd;
-    int32_t min_w = (base_spd > 280) ? -280 : -base_spd;
-
-    int32_t l = clamp_i32((int32_t)ctrl->eff_speed + corr, min_w, max_w);
-    int32_t r = clamp_i32((int32_t)ctrl->eff_speed - corr, min_w, max_w);
-
-    if ((abs_pos < SIMPLE_DEADBAND) && !outer_hit) {
+    if ((zone == 0U) && !outer_hit) {
         out->state = SF_STRAIGHT;
     } else {
         out->state = (pos < 0) ? SF_LEFT : SF_RIGHT;

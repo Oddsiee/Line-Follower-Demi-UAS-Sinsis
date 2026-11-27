@@ -5,10 +5,10 @@
  * motor.c — Driver L298N dual H-bridge via TIM1 PWM (ENA/ENB HIGH)
  *
  * Pemetaan kanal fisik robot -> pin input L298N:
- *   D0 = PA8  (TIM1_CH1) -> L298N IN2 (Motor kiri  Mundur)
- *   D1 = PA9  (TIM1_CH2) -> L298N IN1 (Motor kiri  Maju)
- *   D2 = PA10 (TIM1_CH3) -> L298N IN4 (Motor kanan Maju)
- *   D3 = PA11 (TIM1_CH4) -> L298N IN3 (Motor kanan Mundur)
+ *   D0 = PA8  (TIM1_CH1) -> L298N IN2 (Motor kanan Mundur)
+ *   D1 = PA9  (TIM1_CH2) -> L298N IN1 (Motor kanan Maju)
+ *   D2 = PA10 (TIM1_CH3) -> L298N IN4 (Motor kiri  Maju)
+ *   D3 = PA11 (TIM1_CH4) -> L298N IN3 (Motor kiri  Mundur)
  * ============================================================ */
 
 extern TIM_HandleTypeDef htim1;
@@ -154,8 +154,8 @@ void Motor_Set(int16_t left, int16_t right)
     uint32_t now = HAL_GetTick();
     int16_t safe_l = motor_safe_filter(&s_ch_left,  left,  now);
     int16_t safe_r = motor_safe_filter(&s_ch_right, right, now);
-    motor_apply(TIM_CHANNEL_2, TIM_CHANNEL_1, safe_l); /* Kiri  : Maju=CH2(PA9/IN1),  Mundur=CH1(PA8/IN2)  */
-    motor_apply(TIM_CHANNEL_3, TIM_CHANNEL_4, safe_r); /* Kanan : Maju=CH3(PA10/IN4), Mundur=CH4(PA11/IN3) */
+    motor_apply(TIM_CHANNEL_3, TIM_CHANNEL_4, safe_l); /* Kiri  : Maju=CH3(PA10/IN4), Mundur=CH4(PA11/IN3) */
+    motor_apply(TIM_CHANNEL_2, TIM_CHANNEL_1, safe_r); /* Kanan : Maju=CH2(PA9/IN1),  Mundur=CH1(PA8/IN2)  */
 }
 
 void Motor_Brake(void)

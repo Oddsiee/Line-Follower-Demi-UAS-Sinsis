@@ -34,9 +34,9 @@ static const TrackStep_t ROUTE_LEFT[60] = {
     /* 25 */ { "Tepi Rusa",      TRACK_CP_1,     0U, 0U, 70U, FM_EDGE_BLACK_R,  TRIG_EDGE_EXIT,    ACT_NONE,         45U,   0U },
     /* 26 */ { "Pulley Atas",    TRACK_CP_1,     0U, 0U, 75U, FM_BIAS_RIGHT,    TRIG_SPLIT,        ACT_KEEP_RIGHT,   35U, 140U },
     /* 27 */ { "Pulley->Petir",  TRACK_CP_1,     0U, 0U, 75U, FM_BIAS_LEFT,     TRIG_ENTER_INVERT, ACT_NONE,         40U,   0U },
-    /* 28 */ { "Petir (INV)",    TRACK_CP_1,     1U, 0U, 65U, FM_CENTER,        TRIG_EXIT_INVERT,  ACT_NONE,        120U,   0U },
+    /* 28 */ { "Petir (INV)",    TRACK_CP_1,     1U, 0U, 65U, FM_CENTER,        TRIG_EXIT_INVERT,  ACT_NONE,         30U,   0U },
 
-    /* 29 */ { "CP2->Hex->Ob1",  TRACK_CP_2,     0U, 0U, 75U, FM_BIAS_RIGHT,    TRIG_ALL_BLACK,    ACT_NONE,         70U,   0U },
+    /* 29 */ { "CP2->Hex->Ob1",  TRACK_CP_2,     0U, 1U, 75U, FM_BIAS_RIGHT,    TRIG_ALL_BLACK,    ACT_NONE,         70U,   0U },
     /* 30 */ { "Obs1+2->+1(S)",  TRACK_CP_2,     0U, 1U, 75U, FM_STRAIGHT_LOCK, TRIG_T_OR_CROSS,   ACT_STRAIGHT,    150U,  75U },
     /* 31 */ { "Obs3->NAND",     TRACK_CP_2,     0U, 0U, 75U, FM_STRAIGHT_LOCK, TRIG_T_OR_CROSS,   ACT_TURN_RIGHT,   65U,  40U },
     /* 32 */ { "NAND->+1->CP3",  TRACK_CP_2,     0U, 0U, 80U, FM_BIAS_RIGHT,    TRIG_T_OR_CROSS,   ACT_STRAIGHT,    130U,  75U },
@@ -104,9 +104,9 @@ static const TrackStep_t ROUTE_RIGHT[60] = {
     /* 25 */ { "Tepi Rusa",      TRACK_CP_1,     0U, 0U, 70U, FM_EDGE_BLACK_L,  TRIG_EDGE_EXIT,    ACT_NONE,         45U,   0U },
     /* 26 */ { "Pulley Atas",    TRACK_CP_1,     0U, 0U, 75U, FM_BIAS_LEFT,     TRIG_SPLIT,        ACT_KEEP_LEFT,    35U, 140U },
     /* 27 */ { "Pulley->Petir",  TRACK_CP_1,     0U, 0U, 75U, FM_BIAS_RIGHT,    TRIG_ENTER_INVERT, ACT_NONE,         40U,   0U },
-    /* 28 */ { "Petir (INV)",    TRACK_CP_1,     1U, 0U, 65U, FM_CENTER,        TRIG_EXIT_INVERT,  ACT_NONE,        120U,   0U },
+    /* 28 */ { "Petir (INV)",    TRACK_CP_1,     1U, 0U, 65U, FM_CENTER,        TRIG_EXIT_INVERT,  ACT_NONE,         30U,   0U },
 
-    /* 29 */ { "CP2->Hex->Ob1",  TRACK_CP_2,     0U, 0U, 75U, FM_BIAS_LEFT,     TRIG_ALL_BLACK,    ACT_NONE,         70U,   0U },
+    /* 29 */ { "CP2->Hex->Ob1",  TRACK_CP_2,     0U, 1U, 75U, FM_BIAS_LEFT,     TRIG_ALL_BLACK,    ACT_NONE,         70U,   0U },
     /* 30 */ { "Obs1+2->+1(S)",  TRACK_CP_2,     0U, 1U, 75U, FM_STRAIGHT_LOCK, TRIG_T_OR_CROSS,   ACT_STRAIGHT,    150U,  75U },
     /* 31 */ { "Obs3->NAND",     TRACK_CP_2,     0U, 0U, 75U, FM_STRAIGHT_LOCK, TRIG_T_OR_CROSS,   ACT_TURN_LEFT,    65U,  40U },
     /* 32 */ { "NAND->+1->CP3",  TRACK_CP_2,     0U, 0U, 80U, FM_BIAS_LEFT,     TRIG_T_OR_CROSS,   ACT_STRAIGHT,    130U,  75U },

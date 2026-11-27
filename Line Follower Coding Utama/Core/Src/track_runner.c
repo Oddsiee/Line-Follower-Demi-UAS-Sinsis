@@ -213,6 +213,55 @@ static int16_t compute_edge_black_l(const uint16_t raw_blk[SENSOR_COUNT], const 
     return -5500;
 }
 
+static int16_t bias_pos_in_range(const uint16_t line[SENSOR_COUNT],
+                                 int win_lo,
+                                 int win_hi,
+                                 bool bias_right,
+                                 bool *ok)
+{
+    int first_lo = -1, first_hi = -1;
+    int last_lo  = -1, last_hi  = -1;
+    bool in_cluster = false;
+    int cur_lo = -1;
+
+    if (win_lo < 0) { win_lo = 0; }
+    if (win_hi >= SENSOR_COUNT) { win_hi = SENSOR_COUNT - 1; }
+
+    for (int i = win_lo; i <= win_hi; i++) {
+        if (line[i] >= (uint16_t)TRACK_LINE_TH) {
+            if (!in_cluster) {
+                in_cluster = true;
+                cur_lo = i;
+                if (first_lo < 0) {
+                    first_lo = cur_lo;
+                }
+                last_lo = cur_lo;
+            }
+            if (first_lo == cur_lo) {
+                first_hi = i;
+            }
+            last_hi = i;
+        } else {
+            in_cluster = false;
+        }
+    }
+
+    if (first_lo < 0) {
+        if (ok != NULL) { *ok = false; }
+        return 0;
+    }
+
+    if (bias_right) {
+        int lo = last_hi - 2;
+        if (lo < last_lo) { lo = last_lo; }
+        return weighted_pos_range(line, lo, last_hi, ok);
+    } else {
+        int hi = first_lo + 2;
+        if (hi > first_hi) { hi = first_hi; }
+        return weighted_pos_range(line, first_lo, hi, ok);
+    }
+}
+
 static int16_t compute_position(TrackFollowMode_t mode,
                                 const uint16_t raw_blk[SENSOR_COUNT],
                                 const uint16_t line[SENSOR_COUNT],
@@ -224,22 +273,18 @@ static int16_t compute_position(TrackFollowMode_t mode,
 
     switch (mode) {
     case FM_BIAS_LEFT:
-        if (f->cluster_cnt > 0U) {
-            int hi = (int)f->fl + 2;
-            if (hi > (int)f->ll) { hi = (int)f->ll; }
-            pos = weighted_pos_range(line, (int)f->fl, hi, &ok);
+    case FM_BIAS_RIGHT: {
+        bool bias_right = (mode == FM_BIAS_RIGHT);
+        if (f->front_cnt > 0U) {
+            int win_lo = (line[4] >= (uint16_t)TRACK_LINE_TH && line[3] >= (uint16_t)TRACK_LINE_TH) ? 3 : 4;
+            int win_hi = (line[11] >= (uint16_t)TRACK_LINE_TH && line[12] >= (uint16_t)TRACK_LINE_TH) ? 12 : 11;
+            pos = bias_pos_in_range(line, win_lo, win_hi, bias_right, &ok);
+        } else if (f->cnt > 0U) {
+            pos = bias_pos_in_range(line, 0, SENSOR_COUNT - 1, bias_right, &ok);
         }
         *vis = ok;
         return pos;
-
-    case FM_BIAS_RIGHT:
-        if (f->cluster_cnt > 0U) {
-            int lo = (int)f->lr - 2;
-            if (lo < (int)f->fr) { lo = (int)f->fr; }
-            pos = weighted_pos_range(line, lo, (int)f->lr, &ok);
-        }
-        *vis = ok;
-        return pos;
+    }
 
     case FM_STRAIGHT_LOCK:
         if (f->cnt >= 6U) {
@@ -376,6 +421,8 @@ static void advance_step(TrackRunner_t *tr)
     tr->lost_ms       = 0.0f;
     tr->vis_hold_ms   = 0.0f;
     tr->spin_burst_ms = 0.0f;
+    tr->last_wing_dir = 0;
+    tr->wing_decay_ms = 0.0f;
     tr->state         = TRACK_ST_FOLLOW;
 }
 
@@ -392,19 +439,15 @@ static void begin_action(TrackRunner_t *tr, const TrackStep_t *step)
     tr->act_push_ms    = (step->action_ms > 0U) ? (float)step->action_ms : 40.0f;
 }
 
-static void run_pid_follow(TrackRunner_t *tr,
-                           const Params_t *params,
-                           int16_t pos,
-                           const TrackFeat_t *f,
-                           int32_t step_base,
-                           float dt_ms,
-                           bool running,
-                           int16_t *out_l,
-                           int16_t *out_r)
+static void run_zone_follow(TrackRunner_t *tr,
+                            const Params_t *params,
+                            int16_t pos,
+                            int32_t step_base,
+                            int16_t *out_l,
+                            int16_t *out_r)
 {
     int32_t max_spd  = clamp_i32((int32_t)params->max_speed, step_base, MOTOR_CMD_MAX);
     int32_t abs_pos  = (pos < 0) ? -(int32_t)pos : (int32_t)pos;
-    bool    outer    = (f->left_outer > 0U || f->right_outer > 0U);
 
     uint8_t slow_pct   = Params_GetTurnSlow(params);
     int32_t turn_floor = (step_base * (100 - (int32_t)slow_pct)) / 100;
@@ -412,43 +455,48 @@ static void run_pid_follow(TrackRunner_t *tr,
         turn_floor = SIMPLE_MIN_TURN_FLOOR;
     }
 
-    int32_t drop_num = 0;
-    if (outer || f->cnt >= 4U) {
-        drop_num = 1000;
-    } else if (abs_pos > SIMPLE_SLOW_START_POS) {
-        drop_num = clamp_i32(
-            ((abs_pos - SIMPLE_SLOW_START_POS) * 1000) / (SIMPLE_SLOW_FULL_POS - SIMPLE_SLOW_START_POS),
-            0, 1000);
-    }
+    int32_t turn_outer = clamp_i32(step_base - (((step_base - turn_floor) * 35) / 100),
+                                   SIMPLE_MIN_SPEED, max_spd);
+    int32_t rev_lim    = (step_base > 260) ? 260 : step_base;
 
-    int32_t target_spd = step_base - (((step_base - turn_floor) * drop_num) / 1000);
+    int32_t outer;
+    int32_t inner;
 
-    if (!running || (tr->eff_speed <= 0) || (target_spd <= (int32_t)tr->eff_speed)) {
-        tr->eff_speed = (int16_t)target_spd;
+    if (abs_pos <= 500) {
+        outer = step_base;
+        inner = step_base;
+    } else if (abs_pos <= 1500) {
+        outer = step_base;
+        inner = (step_base * 65) / 100;
+    } else if (abs_pos <= 2600) {
+        outer = turn_outer;
+        inner = (step_base * 25) / 100;
+    } else if (abs_pos <= 4000) {
+        int32_t rev = (step_base * 20) / 100;
+        outer = turn_outer;
+        inner = -((rev < 120) ? rev : 120);
     } else {
-        int32_t step = (int32_t)(dt_ms * 1.5f);
-        if (step < 1) { step = 1; }
-        int32_t next_spd = (int32_t)tr->eff_speed + step;
-        tr->eff_speed = (int16_t)((next_spd > target_spd) ? target_spd : next_spd);
+        int32_t rev = (step_base * 55) / 100;
+        outer = turn_outer;
+        inner = -((rev < rev_lim) ? rev : rev_lim);
     }
 
-    PID_SetGains(&tr->pid, params->kp, params->ki, params->kd);
-    tr->pid.out_limit = (float)max_spd;
-
-    float corr_f;
-    if (running) {
-        corr_f = PID_Compute(&tr->pid, (float)pos, dt_ms);
+    int32_t l;
+    int32_t r;
+    if (pos > 0) {
+        l = outer;
+        r = inner;
+    } else if (pos < 0) {
+        l = inner;
+        r = outer;
     } else {
-        PID_Reset(&tr->pid);
-        corr_f = params->kp * (float)pos;
+        l = step_base;
+        r = step_base;
     }
 
-    int32_t corr  = clamp_i32((int32_t)corr_f, -max_spd, max_spd);
-    int32_t max_w = (drop_num > 0) ? step_base : max_spd;
-    int32_t min_w = (step_base > TRACK_MAX_REV_PWM) ? -TRACK_MAX_REV_PWM : -step_base;
-
-    *out_l = (int16_t)clamp_i32((int32_t)tr->eff_speed + corr, min_w, max_w);
-    *out_r = (int16_t)clamp_i32((int32_t)tr->eff_speed - corr, min_w, max_w);
+    tr->eff_speed = (int16_t)outer;
+    *out_l = (int16_t)clamp_i32(l, -rev_lim, max_spd);
+    *out_r = (int16_t)clamp_i32(r, -rev_lim, max_spd);
 }
 
 static void run_action(TrackRunner_t *tr,
@@ -500,7 +548,6 @@ static void run_action(TrackRunner_t *tr,
                           ((tr->act_saw_clear != 0U) || (tr->act_elapsed_ms >= 140.0f));
             if ((tr->act_elapsed_ms >= TRACK_TURN_MIN_MS && relock) ||
                 (tr->act_elapsed_ms >= TRACK_TURN_TIMEOUT_MS)) {
-                PID_Reset(&tr->pid);
                 tr->last_pos      = 0;
                 tr->last_wing_dir = 0;
                 tr->eff_speed     = (int16_t)spin_spd;
@@ -517,7 +564,6 @@ static void run_action(TrackRunner_t *tr,
         out->right = (int16_t)(is_left ? spin_spd : -spin_spd);
         if ((tr->act_elapsed_ms >= TRACK_UTURN_MIN_MS && f->center_cnt >= 1U) ||
             (tr->act_elapsed_ms >= TRACK_UTURN_TIMEOUT_MS)) {
-            PID_Reset(&tr->pid);
             tr->last_pos      = 0;
             tr->last_wing_dir = 0;
             tr->eff_speed     = (int16_t)spin_spd;
@@ -538,7 +584,7 @@ static void run_action(TrackRunner_t *tr,
             tr->last_pos = pos;
         }
         out->pos = pos;
-        run_pid_follow(tr, params, pos, f, step_base, dt_ms, true, &out->left, &out->right);
+        run_zone_follow(tr, params, pos, step_base, &out->left, &out->right);
         if (tr->act_elapsed_ms >= dur) {
             advance_step(tr);
         }
@@ -610,11 +656,7 @@ void TrackRunner_Prepare(TrackRunner_t *tr,
     tr->last_pos       = 0;
     tr->last_wing_dir  = 0;
     tr->wing_decay_ms  = 0.0f;
-
-    float kp = (params != NULL) ? params->kp : DEFAULT_KP;
-    float ki = (params != NULL) ? params->ki : DEFAULT_KI;
-    float kd = (params != NULL) ? params->kd : DEFAULT_KD;
-    PID_Init(&tr->pid, kp, ki, kd, (float)MOTOR_CMD_MAX);
+    (void)params;
 }
 
 void TrackRunner_Start(TrackRunner_t *tr, const Params_t *params)
@@ -637,7 +679,6 @@ void TrackRunner_Stop(TrackRunner_t *tr)
     }
     tr->state     = TRACK_ST_IDLE;
     tr->eff_speed = 0;
-    PID_Reset(&tr->pid);
 }
 
 void TrackRunner_Step(TrackRunner_t *tr,
@@ -739,7 +780,6 @@ void TrackRunner_Step(TrackRunner_t *tr,
                     tr->spin_burst_ms  = 0.0f;
                     tr->eff_speed      = fwd;
                     tr->last_pos       = compute_position(step->follow_mode, raw_blk, line, &feat, &vis);
-                    PID_Reset(&tr->pid);
                     tr->state          = TRACK_ST_FOLLOW;
                 }
             } else {
@@ -770,15 +810,15 @@ void TrackRunner_Step(TrackRunner_t *tr,
             extract_features(raw_blk, line, &feat);
         }
 
-        if (feat.left_wing >= 1U && feat.right_wing == 0U) {
+        if (feat.center_cnt == 0U && feat.left_wing >= 1U && feat.right_wing == 0U) {
             tr->last_wing_dir = -1;
             tr->wing_decay_ms = 0.0f;
-        } else if (feat.right_wing >= 1U && feat.left_wing == 0U) {
+        } else if (feat.center_cnt == 0U && feat.right_wing >= 1U && feat.left_wing == 0U) {
             tr->last_wing_dir = 1;
             tr->wing_decay_ms = 0.0f;
         } else if (feat.center_cnt >= 1U && feat.left_wing == 0U && feat.right_wing == 0U) {
             tr->wing_decay_ms += dt;
-            if (tr->wing_decay_ms >= 120.0f) {
+            if (tr->wing_decay_ms >= 60.0f) {
                 tr->last_wing_dir = 0;
             }
         }
@@ -839,14 +879,19 @@ void TrackRunner_Step(TrackRunner_t *tr,
                 }
                 tr->last_pos = pos;
                 out->pos     = pos;
-                run_pid_follow(tr, params, pos, &feat, step_base, dt, true, &out->left, &out->right);
+                run_zone_follow(tr, params, pos, step_base, &out->left, &out->right);
             } else {
                 tr->vis_hold_ms = 0.0f;
                 tr->lost_ms    += dt;
                 out->pos        = tr->last_pos;
                 int32_t abs_last = (tr->last_pos < 0) ? -(int32_t)tr->last_pos : (int32_t)tr->last_pos;
+                bool micro_gap = (step->trigger != TRIG_LINE_LOST) &&
+                                 (abs_last <= 1600) &&
+                                 (tr->last_wing_dir == 0) &&
+                                 (tr->lost_ms < TRACK_MICRO_GAP_MS);
 
-                if (step->gap_bridge != 0U && abs_last < TRACK_GAP_POS_MAX && tr->lost_ms < TRACK_GAP_MAX_MS) {
+                if ((step->gap_bridge != 0U && abs_last < TRACK_GAP_POS_MAX && tr->lost_ms < TRACK_GAP_MAX_MS) ||
+                    micro_gap) {
                     int32_t fwd = (step_base * 80) / 100;
                     int32_t steer_tiny = clamp_i32((int32_t)tr->last_pos / 60, -45, 45);
                     out->left  = (int16_t)clamp_i32(fwd + steer_tiny, -step_base, step_base);

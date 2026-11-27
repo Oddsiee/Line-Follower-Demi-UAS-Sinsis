@@ -11,10 +11,10 @@
  * PWM pada IN1..IN4 dengan mode Fast Decay (1000 Hz optimal L298N).
  *
  * Pemetaan arah aktual robot (terverifikasi fisik):
- *   Motor Kiri  (left)  : IN1 (Maju) = PA9  (D1/TIM1_CH2),
- *                         IN2 (Mndr) = PA8  (D0/TIM1_CH1)
- *   Motor Kanan (right) : IN4 (Maju) = PA10 (D2/TIM1_CH3),
+ *   Motor Kiri  (left)  : IN4 (Maju) = PA10 (D2/TIM1_CH3),
  *                         IN3 (Mndr) = PA11 (D3/TIM1_CH4)
+ *   Motor Kanan (right) : IN1 (Maju) = PA9  (D1/TIM1_CH2),
+ *                         IN2 (Mndr) = PA8  (D0/TIM1_CH1)
  *
  * Logika H-bridge (L298N, ENA/ENB = HIGH):
  *   Maju   : IN_fwd = PWM,  IN_rev = LOW

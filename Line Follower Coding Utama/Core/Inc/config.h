@@ -32,22 +32,22 @@
 /* ---- Driver motor L298N Dual H-Bridge (TIM1 CH1..CH4, jumper ENA/ENB HIGH) ---- */
 #define MOTOR_TIM           TIM1
 #define MOTOR_D0_PORT       GPIOA
-#define MOTOR_D0_PIN        GPIO_PIN_8      /* TIM1_CH1 -> L298N IN2 (Kiri Mundur)  */
+#define MOTOR_D0_PIN        GPIO_PIN_8      /* TIM1_CH1 -> L298N IN2 (Kanan Mundur) */
 #define MOTOR_D1_PORT       GPIOA
-#define MOTOR_D1_PIN        GPIO_PIN_9      /* TIM1_CH2 -> L298N IN1 (Kiri Maju)    */
+#define MOTOR_D1_PIN        GPIO_PIN_9      /* TIM1_CH2 -> L298N IN1 (Kanan Maju)   */
 #define MOTOR_D2_PORT       GPIOA
-#define MOTOR_D2_PIN        GPIO_PIN_10     /* TIM1_CH3 -> L298N IN4 (Kanan Maju)   */
+#define MOTOR_D2_PIN        GPIO_PIN_10     /* TIM1_CH3 -> L298N IN4 (Kiri Maju)    */
 #define MOTOR_D3_PORT       GPIOA
-#define MOTOR_D3_PIN        GPIO_PIN_11     /* TIM1_CH4 -> L298N IN3 (Kanan Mundur) */
+#define MOTOR_D3_PIN        GPIO_PIN_11     /* TIM1_CH4 -> L298N IN3 (Kiri Mundur)  */
 
 /* Alias pinout standar modul L298N */
-#define L298N_IN1_PORT      MOTOR_D1_PORT   /* PA9  -> OUT1/OUT2 Motor Kiri (+)     */
+#define L298N_IN1_PORT      MOTOR_D1_PORT   /* PA9  -> OUT1/OUT2 Motor Kanan (+)    */
 #define L298N_IN1_PIN       MOTOR_D1_PIN
-#define L298N_IN2_PORT      MOTOR_D0_PORT   /* PA8  -> OUT1/OUT2 Motor Kiri (-)     */
+#define L298N_IN2_PORT      MOTOR_D0_PORT   /* PA8  -> OUT1/OUT2 Motor Kanan (-)    */
 #define L298N_IN2_PIN       MOTOR_D0_PIN
-#define L298N_IN3_PORT      MOTOR_D3_PORT   /* PA11 -> OUT3/OUT4 Motor Kanan (-)    */
+#define L298N_IN3_PORT      MOTOR_D3_PORT   /* PA11 -> OUT3/OUT4 Motor Kiri (-)     */
 #define L298N_IN3_PIN       MOTOR_D3_PIN
-#define L298N_IN4_PORT      MOTOR_D2_PORT   /* PA10 -> OUT3/OUT4 Motor Kanan (+)    */
+#define L298N_IN4_PORT      MOTOR_D2_PORT   /* PA10 -> OUT3/OUT4 Motor Kiri (+)     */
 #define L298N_IN4_PIN       MOTOR_D2_PIN
 
 /* ---- Tombol navigasi (input pull-up, aktif LOW) ---- */
@@ -74,10 +74,7 @@
 #define SENSOR_ON_LINE_MIN    300
 #define SENSOR_CALIB_MIN_SPAN 300U          /* ambang kontras kalibrasi baik */
 
-/* ---- Default parameter PID & kecepatan ---- */
-#define DEFAULT_KP            0.07f
-#define DEFAULT_KI            0.0f
-#define DEFAULT_KD            0.45f
+/* ---- Default parameter kecepatan ---- */
 #define DEFAULT_BASE_SPEED    425           /* kompensasi drop ~2.5V L298N */
 #define DEFAULT_MAX_SPEED     700
 #define DEFAULT_TURN_SLOW     65U           /* pengurangan kecepatan di belokan (%) */

@@ -12,14 +12,11 @@ static const uint16_t DEFAULT_CAL_MAX[SENSOR_COUNT] = {
     2634U, 3135U, 2448U, 3180U, 3871U, 2555U, 3485U, 2922U
 };
 
-void Params_ResetPidDefaults(Params_t *p)
+void Params_ResetSpeedDefaults(Params_t *p)
 {
     if (p == NULL) {
         return;
     }
-    p->kp         = DEFAULT_KP;
-    p->ki         = DEFAULT_KI;
-    p->kd         = DEFAULT_KD;
     p->base_speed = DEFAULT_BASE_SPEED;
     p->max_speed  = DEFAULT_MAX_SPEED;
     Params_SetTurnSlow(p, (uint8_t)DEFAULT_TURN_SLOW);
@@ -33,7 +30,7 @@ void Params_SetDefaults(Params_t *p)
     memset(p, 0, sizeof(*p));
     p->magic  = PARAMS_MAGIC;
     p->invert = 0U;
-    Params_ResetPidDefaults(p);
+    Params_ResetSpeedDefaults(p);
     for (int i = 0; i < SENSOR_COUNT; i++) {
         p->cal_min[i] = DEFAULT_CAL_MIN[i];
         p->cal_max[i] = DEFAULT_CAL_MAX[i];

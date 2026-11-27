@@ -5,12 +5,12 @@
 #include <stdint.h>
 #include "config.h"
 #include "params.h"
-#include "pid.h"
 
 /* ============================================================
- * simple_follow.h — Pengikut garis hitam PID + perlambatan belokan adaptif
+ * simple_follow.h — Pengikut garis hitam 5-zona berbasis aturan
+ *                   + perlambatan belokan adaptif (tanpa PID)
  * Kiri dominan -> belok kiri, kanan dominan -> belok kanan,
- * putih semua -> berhenti. Kecepatan langsung turun saat awal belok.
+ * putih semua -> berhenti.
  * ============================================================ */
 
 #define SIMPLE_BLACK_TH        350U  /* ambang norm (0..1000) deteksi hitam   */
@@ -30,7 +30,6 @@ typedef enum {
 } SimpleFollow_State_t;
 
 typedef struct {
-    PID_t   pid;
     int16_t eff_speed;
 } SimpleFollow_Ctrl_t;
 
@@ -40,19 +39,19 @@ typedef struct {
     int16_t right;
     int16_t pos;
     int16_t eff_speed;
-    int16_t pid_out;
+    uint8_t zone;
     uint8_t left_cnt;
     uint8_t right_cnt;
     uint8_t curve_flag;
 } SimpleFollow_Out_t;
 
 /**
- * @brief Reset state PID & kecepatan efektif pengikut garis.
+ * @brief Reset state kecepatan efektif pengikut garis.
  */
 void SimpleFollow_Reset(SimpleFollow_Ctrl_t *ctrl, const Params_t *params);
 
 /**
- * @brief Jalankan 1 langkah kontrol PID + perlambatan adaptif saat belokan.
+ * @brief Jalankan 1 langkah kontrol 5-zona + perlambatan adaptif saat belokan.
  */
 void SimpleFollow_Step(SimpleFollow_Ctrl_t *ctrl,
                        const Params_t *params,

@@ -5,7 +5,6 @@
 #include <stdint.h>
 #include "config.h"
 #include "params.h"
-#include "pid.h"
 #include "simple_follow.h"
 #include "track_map.h"
 
@@ -20,6 +19,7 @@
 #define TRACK_INV_DEBOUNCE_MS   14.0f    /* filter glitch masuk/keluar invert    */
 #define TRACK_EDGE_DEBOUNCE_MS  22.0f    /* filter glitch masuk/keluar tepi Rusa */
 #define TRACK_GAP_MAX_MS        280.0f   /* batas waktu jembatani gap putih      */
+#define TRACK_MICRO_GAP_MS      90.0f    /* jembatani strip cyan CP / celah singkat saat lurus */
 #define TRACK_LOST_STOP_MS      700.0f   /* safety stop jika benar-benar hilang  */
 #define TRACK_REACQUIRE_MS      25.0f    /* garis harus stabil >=25 ms sebelum reset lost_ms */
 #define TRACK_MAX_SPIN_BURST_MS 1800.0f  /* watchdog kumulatif anti-putar-terus  */
@@ -69,7 +69,6 @@ typedef struct {
     float              elapsed_ms_acc;
     uint32_t           elapsed_ms;
 
-    PID_t              pid;
     int16_t            eff_speed;
     int16_t            last_pos;
     int8_t             last_wing_dir;
