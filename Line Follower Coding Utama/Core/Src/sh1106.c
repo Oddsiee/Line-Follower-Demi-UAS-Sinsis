@@ -136,7 +136,7 @@ static const uint8_t FONT6x8[95][6] = {
 };
 
 /* ============================================================
- * Penyesuaian waktu tunda terhadap SystemCoreClock (16 MHz / 84 MHz)
+ * Penyesuaian waktu tunda terhadap SystemCoreClock (16 MHz / 100 MHz)
  * ============================================================ */
 static uint32_t clk_scale(void)
 {

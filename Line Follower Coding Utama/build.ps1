@@ -1,4 +1,4 @@
-# build.ps1 — Build firmware Line Follower Coding Utama (STM32F401CCU6)
+# build.ps1 — Build firmware Line Follower Coding Utama (STM32F411CEU6)
 #
 # Pakai:  .\build.ps1
 # Hasil:  build\Line_Follower_Coding_Utama.elf (.hex, .bin)
@@ -17,15 +17,15 @@ $GCC     = "$tcRoot\arm-none-eabi-gcc.exe"
 $OBJCOPY = "$tcRoot\arm-none-eabi-objcopy.exe"
 $SIZE    = "$tcRoot\arm-none-eabi-size.exe"
 
-# ---------- Path proyek lokal (STM32F401CCU6) ----------
+# ---------- Path proyek lokal (STM32F411CEU6) ----------
 $here = $PSScriptRoot
 $out  = Join-Path $here "build"
 New-Item -ItemType Directory -Path $out -Force | Out-Null
 
 $coreInc = Join-Path $here "Core\Inc"
 $coreSrc = Join-Path $here "Core\Src"
-$startup = Join-Path $here "Core\Startup\startup_stm32f401ccux.s"
-$ld      = Join-Path $here "STM32F401CCUX_FLASH.ld"
+$startup = Join-Path $here "Core\Startup\startup_stm32f411ceux.s"
+$ld      = Join-Path $here "STM32F411CEUX_FLASH.ld"
 $halInc  = Join-Path $here "Drivers\STM32F4xx_HAL_Driver\Inc"
 $halLeg  = Join-Path $here "Drivers\STM32F4xx_HAL_Driver\Inc\Legacy"
 $halSrc  = Join-Path $here "Drivers\STM32F4xx_HAL_Driver\Src"
@@ -36,9 +36,10 @@ if (-not (Test-Path $startup)) { throw "Startup file tidak ada: $startup" }
 if (-not (Test-Path $ld))      { throw "Linker script tidak ada: $ld" }
 
 # ---------- Flags ----------
+# Catatan: CMSIS F4 memakai define STM32F411xE untuk varian STM32F411CC dan STM32F411CE.
 $cpu = @(
     '-mcpu=cortex-m4', '-mthumb', '-mfpu=fpv4-sp-d16', '-mfloat-abi=hard',
-    '-DSTM32F401xC', '-DUSE_HAL_DRIVER'
+    '-DSTM32F411xE', '-DUSE_HAL_DRIVER'
 )
 $inc = @(
     "-I$coreInc",
@@ -54,7 +55,7 @@ $sources = @()
 $sources += Get-ChildItem -Path $coreSrc -Filter "*.c" | Sort-Object Name | Select-Object -ExpandProperty FullName
 $sources += Get-ChildItem -Path $halSrc  -Filter "*.c" | Sort-Object Name | Select-Object -ExpandProperty FullName
 
-Write-Host "=== Compile (STM32F401CCU6) ===" -ForegroundColor Cyan
+Write-Host "=== Compile (STM32F411CEU6) ===" -ForegroundColor Cyan
 $objs = @()
 foreach ($s in $sources) {
     $o = Join-Path $out ([IO.Path]::GetFileNameWithoutExtension($s) + ".o")
@@ -64,11 +65,11 @@ foreach ($s in $sources) {
     Write-Host ("  ok  " + [IO.Path]::GetFileName($s))
 }
 
-$so = Join-Path $out "startup_stm32f401ccux.o"
+$so = Join-Path $out "startup_stm32f411ceux.o"
 & $GCC @cpu -c $startup -o $so
 if ($LASTEXITCODE -ne 0) { throw "Gagal compile startup: $startup" }
 $objs += $so
-Write-Host "  ok  startup_stm32f401ccux.s"
+Write-Host "  ok  startup_stm32f411ceux.s"
 
 # ---------- Link ----------
 Write-Host "=== Link ===" -ForegroundColor Cyan

@@ -6,19 +6,26 @@
 #include "config.h"
 
 /* ============================================================
- * motor.h — Driver motor ZK-5AD dual H-bridge (TIM1 CH1..CH4)
+ * motor.h — Driver motor L298N dual H-bridge (TIM1 CH1..CH4)
+ * Jumper ENA dan ENB dipasang (HIGH); kecepatan dikontrol via
+ * PWM pada IN1..IN4 dengan mode Fast Decay (1000 Hz optimal L298N).
  *
  * Pemetaan arah aktual robot (terverifikasi fisik):
- *   Motor Kiri  (left)  : Maju = PA11 (D3/CH4), Mundur = PA10 (D2/CH3)
- *   Motor Kanan (right) : Maju = PA9  (D1/CH2), Mundur = PA8  (D0/CH1)
+ *   Motor Kiri  (left)  : IN1 (Maju) = PA9  (D1/TIM1_CH2),
+ *                         IN2 (Mndr) = PA8  (D0/TIM1_CH1)
+ *   Motor Kanan (right) : IN4 (Maju) = PA10 (D2/TIM1_CH3),
+ *                         IN3 (Mndr) = PA11 (D3/TIM1_CH4)
  *
- * Logika H-bridge (ZK-5AD):
- *   Maju   : ch_fwd = PWM,  ch_rev = LOW   (atau HIGH / invPWM di Slow Decay)
- *   Mundur : ch_fwd = LOW,  ch_rev = PWM
- *   Rem    : kedua pin HIGH
- *   Coast  : kedua pin LOW
- * Pin 3V3 dan VT pada header ZK-5AD tidak disambung (NC).
+ * Logika H-bridge (L298N, ENA/ENB = HIGH):
+ *   Maju   : IN_fwd = PWM,  IN_rev = LOW
+ *   Mundur : IN_fwd = LOW,  IN_rev = PWM
+ *   Coast  : IN_fwd = LOW,  IN_rev = LOW   (Free-wheel / aman lepas daya)
+ *   Rem    : IN_fwd = HIGH, IN_rev = HIGH  (Dynamic short brake)
  * ============================================================ */
+
+#define MOTOR_PWM_FREQ_DEFAULT 1000U /* frekuensi optimal switching BJT L298N */
+#define MOTOR_REV_DEADTIME_MS  25U   /* jeda coast otomatis saat balik arah (+) <-> (-) */
+#define MOTOR_SLEW_PER_MS      10    /* batas laju naik PWM (/ms) cegah lonjakan >2A L298N */
 
 void     Motor_Init(void);
 void     Motor_Set(int16_t left, int16_t right);          /* -1000..+1000 */

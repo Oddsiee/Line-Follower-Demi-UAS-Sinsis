@@ -5,7 +5,7 @@
 #include "stm32f4xx_hal.h"
 
 /* ============================================================
- * config.h — konstanta hardware & pinout STM32F401CCU6
+ * config.h — konstanta hardware & pinout STM32F411CEU6
  * Mengacu pada dokumentasi_master_robot_line_follower_ted_2026.md
  * ============================================================ */
 
@@ -29,16 +29,26 @@
 #define OLED_SDA_PIN        GPIO_PIN_7
 #define OLED_I2C_AF         GPIO_AF4_I2C1
 
-/* ---- Driver motor ZK-5AD (TIM1 CH1..CH4) ---- */
+/* ---- Driver motor L298N Dual H-Bridge (TIM1 CH1..CH4, jumper ENA/ENB HIGH) ---- */
 #define MOTOR_TIM           TIM1
 #define MOTOR_D0_PORT       GPIOA
-#define MOTOR_D0_PIN        GPIO_PIN_8      /* TIM1_CH1 (Kanan IN2 / Mundur) */
+#define MOTOR_D0_PIN        GPIO_PIN_8      /* TIM1_CH1 -> L298N IN2 (Kiri Mundur)  */
 #define MOTOR_D1_PORT       GPIOA
-#define MOTOR_D1_PIN        GPIO_PIN_9      /* TIM1_CH2 (Kanan IN1 / Maju)   */
+#define MOTOR_D1_PIN        GPIO_PIN_9      /* TIM1_CH2 -> L298N IN1 (Kiri Maju)    */
 #define MOTOR_D2_PORT       GPIOA
-#define MOTOR_D2_PIN        GPIO_PIN_10     /* TIM1_CH3 (Kiri IN2 / Mundur)  */
+#define MOTOR_D2_PIN        GPIO_PIN_10     /* TIM1_CH3 -> L298N IN4 (Kanan Maju)   */
 #define MOTOR_D3_PORT       GPIOA
-#define MOTOR_D3_PIN        GPIO_PIN_11     /* TIM1_CH4 (Kiri IN1 / Maju)    */
+#define MOTOR_D3_PIN        GPIO_PIN_11     /* TIM1_CH4 -> L298N IN3 (Kanan Mundur) */
+
+/* Alias pinout standar modul L298N */
+#define L298N_IN1_PORT      MOTOR_D1_PORT   /* PA9  -> OUT1/OUT2 Motor Kiri (+)     */
+#define L298N_IN1_PIN       MOTOR_D1_PIN
+#define L298N_IN2_PORT      MOTOR_D0_PORT   /* PA8  -> OUT1/OUT2 Motor Kiri (-)     */
+#define L298N_IN2_PIN       MOTOR_D0_PIN
+#define L298N_IN3_PORT      MOTOR_D3_PORT   /* PA11 -> OUT3/OUT4 Motor Kanan (-)    */
+#define L298N_IN3_PIN       MOTOR_D3_PIN
+#define L298N_IN4_PORT      MOTOR_D2_PORT   /* PA10 -> OUT3/OUT4 Motor Kanan (+)    */
+#define L298N_IN4_PIN       MOTOR_D2_PIN
 
 /* ---- Tombol navigasi (input pull-up, aktif LOW) ---- */
 #define BTN_PORT            GPIOA
@@ -65,19 +75,20 @@
 #define SENSOR_CALIB_MIN_SPAN 300U          /* ambang kontras kalibrasi baik */
 
 /* ---- Default parameter PID & kecepatan ---- */
-#define DEFAULT_KP            0.05f
+#define DEFAULT_KP            0.07f
 #define DEFAULT_KI            0.0f
-#define DEFAULT_KD            0.50f
-#define DEFAULT_BASE_SPEED    400
-#define DEFAULT_MAX_SPEED     800
+#define DEFAULT_KD            0.45f
+#define DEFAULT_BASE_SPEED    425           /* kompensasi drop ~2.5V L298N */
+#define DEFAULT_MAX_SPEED     700
+#define DEFAULT_TURN_SLOW     65U           /* pengurangan kecepatan di belokan (%) */
 
-/* ---- Motor (ZK-5AD, TIM1) ---- */
+/* ---- Motor (L298N, TIM1) ---- */
 #define MOTOR_CMD_MAX       1000            /* rentang -1000..+1000 */
 #define MOTOR_PWM_ARR       999             /* ARR TIM1 = 999       */
 
-/* ---- Penyimpanan Flash (STM32F401CCU6: 256 KB, Sektor 5 = 128 KB) ---- */
-#define FLASH_PARAMS_SECTOR FLASH_SECTOR_5
-#define FLASH_PARAMS_ADDR   0x08020000UL
+/* ---- Penyimpanan Flash (STM32F411CEU6: 512 KB, Sektor 7 = 128 KB) ---- */
+#define FLASH_PARAMS_SECTOR FLASH_SECTOR_7
+#define FLASH_PARAMS_ADDR   0x08060000UL
 #define PARAMS_MAGIC        0x4C465432UL    /* "LFT2" */
 
 #endif /* CONFIG_H */

@@ -114,15 +114,18 @@ void Sensor_Init(void)
     s_line_vis       = false;
 }
 
-/* Pemetaan indeks logis kiri->kanan (0..15) ke indeks raw (group*4 + mux_state).
- * Hasil uji live (kiri=putih, kanan=hitam):
- *   G3 (Out4/PB1: 12..15) & G0 (Out1/PA0: 0..3)  = sisi KIRI
- *   G1 (Out2/PA1: 4..7)   & G2 (Out3/PA2: 8..11) = sisi KANAN */
+/* Pemetaan indeks logis kiri->kanan (0..15) ke indeks raw (group*4 + mux_state),
+ * tampak atas robot menghadap maju (Dariyan-X Rev 7.5 pola 4-8-4).
+ * Hasil uji per-kanal di hardware asli:
+ *   0..3   Sayap kiri  (bawah->atas,   Out4/PB1): 14, 15, 13, 12
+ *   4..7   Depan kiri  (kiri->tengah,  Out1/PA0):  1,  2,  0,  3
+ *   8..11  Depan kanan (tengah->kanan, Out2/PA1):  4,  5,  7,  6
+ *   12..15 Sayap kanan (atas->bawah,   Out3/PA2):  9, 10,  8, 11 */
 static const uint8_t SENSOR_MAP[SENSOR_COUNT] = {
-    12, 13, 14, 15,   /* Kiri luar   (Out4 / PB1) */
-     0,  1,  2,  3,   /* Kiri tengah (Out1 / PA0) */
-     4,  5,  6,  7,   /* Kanan tengah(Out2 / PA1) */
-     8,  9, 10, 11    /* Kanan luar  (Out3 / PA2) */
+    14, 15, 13, 12,   /* 0..3  : Sayap kiri  (bawah -> atas,   Out4 / PB1) */
+     1,  2,  0,  3,   /* 4..7  : Depan kiri  (kiri -> tengah,  Out1 / PA0) */
+     4,  5,  7,  6,   /* 8..11 : Depan kanan (tengah -> kanan, Out2 / PA1) */
+     9, 10,  8, 11    /* 12..15: Sayap kanan (atas -> bawah,   Out3 / PA2) */
 };
 
 void Sensor_ReadRaw(uint16_t raw[SENSOR_COUNT])

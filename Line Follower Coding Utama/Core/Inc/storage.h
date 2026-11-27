@@ -6,8 +6,8 @@
 #include "params.h"
 
 /* ============================================================
- * storage.h — Penyimpanan Params_t & kalibrasi ke Flash Sektor 5
- * Alamat: 0x08020000UL (128 KB, aman di STM32F401CCU6 / F411CCU6 256 KB).
+ * storage.h — Penyimpanan Params_t & kalibrasi ke Flash Sektor 7
+ * Alamat: 0x08060000UL (128 KB, aman di STM32F411CEU6 512 KB).
  * Panggil Storage_Save() hanya saat motor STOP/IDLE.
  * ============================================================ */
 

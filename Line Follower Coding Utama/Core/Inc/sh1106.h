@@ -11,7 +11,7 @@ extern "C" {
 /* ============================================================
  * Driver OLED 1.3" SH1106 (128x64) — pakai HAL I2C1 (100 kHz).
  * Dilengkapi SWRST bus recovery dan auto-fallback bit-bang
- * yang terskala terhadap SystemCoreClock (16 MHz / 84 MHz).
+ * yang terskala terhadap SystemCoreClock (16 MHz / 100 MHz).
  * ============================================================ */
 
 #define SH1106_WIDTH   128

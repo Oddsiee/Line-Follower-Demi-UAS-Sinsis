@@ -6,8 +6,11 @@
 #include "params.h"
 #include "sensor.h"
 #include "sh1106.h"
+#include "simple_follow.h"
 #include "storage.h"
 #include "stm32f4xx_hal.h"
+#include "track_map.h"
+#include "track_runner.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -19,15 +22,22 @@
 #define BOOT_SPLASH_MS       600U
 #define OLED_BG_REFRESH_MS   400U
 #define OLED_LIVE_MS          80U
-#define MENU_ITEM_COUNT        6U
+#define MENU_ITEM_COUNT       10U
 #define MENU_VISIBLE_ROWS      4U
+#define PID_MENU_ITEMS         7U
 #define SENSOR_TEST_PAGES      4U
 #define CALIB_VIEW_PAGES       5U
 #define OLED_TEST_PAGES        5U
 #define MANUAL_SPD_STEP      100
+#define MOTOR_WALK_PWM       600U
+#define AUTO_L298N_PAUSE_MS  700U
 
 typedef enum {
     MODE_MENU = 0,
+    MODE_TRACK_KIRI,
+    MODE_TRACK_KANAN,
+    MODE_SIMPLE_FOLLOW,
+    MODE_PID_SETUP,
     MODE_SENSOR_TEST,
     MODE_CALIB,
     MODE_MOTOR_PRESET,
@@ -39,8 +49,28 @@ typedef enum {
 typedef enum {
     MP_SET = 0,
     MP_BRAKE,
-    MP_WALK
+    MP_WALK,
+    MP_AUTO_L298N
 } MotorPhaseKind_t;
+
+typedef struct {
+    const char *label;
+    int16_t     l;
+    int16_t     r;
+    uint32_t    dur_ms;
+} AutoL298nStep_t;
+
+static const AutoL298nStep_t AUTO_L298N_STEPS[] = {
+    { "1/8 KIRI Maju (IN1)",   420,    0, 1500U },
+    { "2/8 KIRI Mndr (IN2)",  -420,    0, 1500U },
+    { "3/8 KNN Maju  (IN4)",     0,  420, 1500U },
+    { "4/8 KNN Mndr  (IN3)",     0, -420, 1500U },
+    { "5/8 MAJU Lurus",        450,  450, 1500U },
+    { "6/8 MUNDUR Lurus",     -450, -450, 1500U },
+    { "7/8 PUTAR Kiri",       -350,  350, 1200U },
+    { "8/8 PUTAR Kanan",       350, -350, 1200U },
+};
+#define AUTO_L298N_COUNT ((uint8_t)(sizeof(AUTO_L298N_STEPS) / sizeof(AUTO_L298N_STEPS[0])))
 
 typedef struct {
     const char      *name;
@@ -51,22 +81,23 @@ typedef struct {
 } MotorPhase_t;
 
 static const MotorPhase_t MOTOR_PHASES[] = {
-    { "KIRI Maju Pelan",    MP_SET,    350,    0, 0 },
-    { "KIRI Maju Cepat",    MP_SET,    750,    0, 0 },
-    { "KIRI Mundur",        MP_SET,   -350,    0, 0 },
-    { "KANAN Maju Pelan",   MP_SET,      0,  350, 0 },
-    { "KANAN Maju Cepat",   MP_SET,      0,  750, 0 },
-    { "KANAN Mundur",       MP_SET,      0, -350, 0 },
-    { "MAJU Lurus Pelan",   MP_SET,    400,  400, 0 },
-    { "MAJU Lurus Cepat",   MP_SET,    750,  750, 0 },
-    { "MUNDUR Lurus",       MP_SET,   -400, -400, 0 },
-    { "PUTAR Kiri (Spin)",  MP_SET,   -400,  400, 0 },
-    { "PUTAR Kanan (Spin)", MP_SET,    400, -400, 0 },
-    { "REM Aktif (Brake)",  MP_BRAKE,    0,    0, 0 },
-    { "PIN D3 (PA11 Kiri+)", MP_WALK,    0,    0, 3 },
-    { "PIN D2 (PA10 Kiri-)", MP_WALK,    0,    0, 2 },
-    { "PIN D1 (PA9 Kanan+)", MP_WALK,    0,    0, 1 },
-    { "PIN D0 (PA8 Kanan-)", MP_WALK,    0,    0, 0 },
+    { "AUTO TEST L298N (8x)", MP_AUTO_L298N, 0,    0, 0 },
+    { "KIRI Maju Pelan",      MP_SET,      400,    0, 0 },
+    { "KIRI Maju Cepat",      MP_SET,      700,    0, 0 },
+    { "KIRI Mundur",          MP_SET,     -400,    0, 0 },
+    { "KANAN Maju Pelan",     MP_SET,        0,  400, 0 },
+    { "KANAN Maju Cepat",     MP_SET,        0,  700, 0 },
+    { "KANAN Mundur",         MP_SET,        0, -400, 0 },
+    { "MAJU Lurus Pelan",     MP_SET,      450,  450, 0 },
+    { "MAJU Lurus Cepat",     MP_SET,      700,  700, 0 },
+    { "MUNDUR Lurus",         MP_SET,     -450, -450, 0 },
+    { "PUTAR Kiri (Spin)",    MP_SET,     -350,  350, 0 },
+    { "PUTAR Kanan (Spin)",   MP_SET,      350, -350, 0 },
+    { "REM Aktif (Brake)",    MP_BRAKE,      0,    0, 0 },
+    { "IN1 PA9  (Kiri+)",     MP_WALK,       0,    0, 1 },
+    { "IN2 PA8  (Kiri-)",     MP_WALK,       0,    0, 0 },
+    { "IN4 PA10 (Kanan+)",    MP_WALK,       0,    0, 2 },
+    { "IN3 PA11 (Kanan-)",    MP_WALK,       0,    0, 3 },
 };
 #define MOTOR_PHASE_COUNT ((uint8_t)(sizeof(MOTOR_PHASES) / sizeof(MOTOR_PHASES[0])))
 
@@ -82,9 +113,9 @@ static const ManualProfile_t MANUAL_PROFILES[] = {
     { "KIRI SAJA",   1U, 1000U, false },
     { "KANAN SAJA",  2U, 1000U, false },
     { "PUTAR KIRI",  3U, 1000U, false },
+    { "PUTAR KANAN", 4U, 1000U, false },
     { "L+R 500Hz",   0U,  500U, false },
     { "L+R 2kHz",    0U, 2000U, false },
-    { "L+R 1k SLOW", 0U, 1000U, true  },
 };
 #define MANUAL_PROFILE_COUNT ((uint8_t)(sizeof(MANUAL_PROFILES) / sizeof(MANUAL_PROFILES[0])))
 
@@ -121,6 +152,35 @@ static int16_t    s_cmd_right      = 0;
 static int16_t    s_manual_spd     = 400;
 static uint8_t    s_manual_target  = 0U;
 static uint8_t    s_manual_profile = 0U;
+static uint8_t    s_auto_step      = 0U;
+static uint8_t    s_auto_in_pause  = 0U;
+static uint8_t    s_auto_done      = 0U;
+static uint32_t   s_auto_step_t0   = 0U;
+
+/* State Ikut Garis Hitam (PID Follow) */
+static SimpleFollow_Ctrl_t s_follow_ctrl;
+static SimpleFollow_Out_t  s_follow_out;
+static uint32_t            s_follow_last_cyc   = 0U;
+
+/* State Navigasi Lintasan TED 2026 (Arena Kiri & Kanan) */
+static TrackRunner_t       s_track_runner;
+static TrackRunner_Out_t   s_track_out;
+static TrackArena_t        s_track_arena       = TRACK_ARENA_LEFT;
+static TrackCheckpoint_t   s_track_cp          = TRACK_CP_START;
+static TrackCheckpoint_t   s_track_max_cp      = TRACK_CP_START;
+static uint16_t            s_track_retry_cnt   = 0U;
+static uint32_t            s_track_race_ms     = 0U;
+static uint8_t             s_track_retry_ready = 0U;
+static uint8_t             s_track_ignore_rel  = 0U;
+static uint16_t            s_track_last_step   = 0U;
+static TrackRunState_t     s_track_stop_reason = TRACK_ST_IDLE;
+static uint8_t             s_track_show_report = 0U;
+static uint32_t            s_track_last_cyc    = 0U;
+
+/* State Setting PID */
+static uint8_t             s_pid_idx  = 0U;
+static uint8_t             s_pid_top  = 0U;
+static uint8_t             s_pid_edit = 0U;
 
 /* State Test OLED */
 static uint8_t    s_oled_page        = 0U;
@@ -171,7 +231,7 @@ static void draw_boot_splash(void)
     SH1106_Clear();
     SH1106_DrawString(0,  4, "LF TED 2026 - SV UGM");
     SH1106_DrawLine(0, 14, 127, 14, true);
-    SH1106_DrawString(0, 22, "SENS + CALIB + MOTOR");
+    SH1106_DrawString(0, 22, "DRV: L298N + 16CH");
     snprintf(buf, sizeof(buf), "Calib: %s", s_flash_loaded ? "FLASH OK" : "DEFAULT");
     SH1106_DrawString(0, 34, buf);
     snprintf(buf, sizeof(buf), "OLED: 0x%02X (%s)",
@@ -195,10 +255,70 @@ static void show_flash_message(const char *line1, const char *line2, uint32_t ho
 
 static void motor_disarm_safe(void)
 {
-    s_motor_armed = 0U;
+    s_motor_armed   = 0U;
+    s_auto_in_pause = 0U;
     Motor_Coast();
     s_cmd_left  = 0;
     s_cmd_right = 0;
+}
+
+static void track_sync_preview_meta(void)
+{
+    s_track_out.step_idx   = s_track_runner.step_idx;
+    s_track_out.step_count = s_track_runner.step_count;
+    s_track_out.last_cp    = s_track_cp;
+    s_track_out.step_label = (s_track_runner.steps != NULL && s_track_runner.step_idx < s_track_runner.step_count)
+                           ? s_track_runner.steps[s_track_runner.step_idx].label
+                           : "";
+}
+
+static void track_reset_match(void)
+{
+    s_track_max_cp      = TRACK_CP_START;
+    s_track_cp          = TRACK_CP_START;
+    s_track_retry_cnt   = 0U;
+    s_track_race_ms     = 0U;
+    s_track_retry_ready = 0U;
+    s_track_show_report = 0U;
+    s_track_stop_reason = TRACK_ST_IDLE;
+    s_track_last_step   = 0U;
+    Params_SetStartCp(&s_params, (uint8_t)s_track_cp);
+    TrackRunner_Prepare(&s_track_runner, &s_params, s_track_arena, s_track_cp);
+    s_track_out.state         = TRACK_ST_IDLE;
+    s_track_out.left          = 0;
+    s_track_out.right         = 0;
+    s_track_out.brake         = 0U;
+    s_track_out.active_invert = 0U;
+    s_track_out.pos           = 0;
+    s_track_out.elapsed_ms    = 0U;
+    track_sync_preview_meta();
+    s_oled_dirty = 1U;
+}
+
+static void track_enter_retry_standby(TrackRunState_t reason)
+{
+    s_track_race_ms    += s_track_out.elapsed_ms;
+    s_track_last_step   = s_track_out.step_idx;
+    s_track_stop_reason = reason;
+
+    if ((uint8_t)s_track_out.last_cp > (uint8_t)s_track_max_cp) {
+        s_track_max_cp = s_track_out.last_cp;
+    }
+
+    /* Kunci titik RETRY ke checkpoint terakhir yang sudah dicapai (unlimited retry) */
+    s_track_cp = s_track_max_cp;
+    Params_SetStartCp(&s_params, (uint8_t)s_track_cp);
+    TrackRunner_Prepare(&s_track_runner, &s_params, s_track_arena, s_track_cp);
+    track_sync_preview_meta();
+
+    if (reason == TRACK_ST_FINISHED) {
+        s_track_show_report = 1U;
+        s_track_retry_ready = 0U;
+    } else {
+        s_track_retry_ready = 1U;
+        s_track_show_report = 0U;
+    }
+    s_oled_dirty = 1U;
 }
 
 static void motor_compute_manual_lr(int16_t *out_l, int16_t *out_r)
@@ -212,9 +332,13 @@ static void motor_compute_manual_lr(int16_t *out_l, int16_t *out_r)
         *out_l = 0;
         *out_r = s_manual_spd;
         break;
-    case 3U: /* PUTAR KIRI/KANAN */
+    case 3U: /* PUTAR KIRI */
         *out_l = (int16_t)(-s_manual_spd);
         *out_r = s_manual_spd;
+        break;
+    case 4U: /* PUTAR KANAN */
+        *out_l = s_manual_spd;
+        *out_r = (int16_t)(-s_manual_spd);
         break;
     case 0U: /* KIRI + KANAN */
     default:
@@ -261,9 +385,22 @@ static void motor_apply_current(void)
         break;
 
     case MP_WALK:
-        Motor_SetChannelRaw(p->ch, MOTOR_PWM_ARR);
-        s_cmd_left  = (p->ch == 3U) ?  MOTOR_CMD_MAX : (p->ch == 2U) ? -MOTOR_CMD_MAX : 0;
-        s_cmd_right = (p->ch == 1U) ?  MOTOR_CMD_MAX : (p->ch == 0U) ? -MOTOR_CMD_MAX : 0;
+        Motor_SetChannelRaw(p->ch, MOTOR_WALK_PWM);
+        s_cmd_left  = (p->ch == 1U) ?  (int16_t)MOTOR_WALK_PWM : ((p->ch == 0U) ? -(int16_t)MOTOR_WALK_PWM : 0);
+        s_cmd_right = (p->ch == 2U) ?  (int16_t)MOTOR_WALK_PWM : ((p->ch == 3U) ? -(int16_t)MOTOR_WALK_PWM : 0);
+        break;
+
+    case MP_AUTO_L298N:
+        if (s_auto_in_pause != 0U || s_auto_step >= AUTO_L298N_COUNT) {
+            Motor_Coast();
+            s_cmd_left  = 0;
+            s_cmd_right = 0;
+        } else {
+            const AutoL298nStep_t *st = &AUTO_L298N_STEPS[s_auto_step];
+            Motor_Set(st->l, st->r);
+            s_cmd_left  = st->l;
+            s_cmd_right = st->r;
+        }
         break;
 
     case MP_SET:
@@ -275,23 +412,165 @@ static void motor_apply_current(void)
     }
 }
 
+static void motor_auto_l298n_tick(uint32_t now)
+{
+    if (!s_motor_armed || (s_auto_step >= AUTO_L298N_COUNT)) {
+        motor_disarm_safe();
+        return;
+    }
+
+    uint32_t elapsed = now - s_auto_step_t0;
+    if (s_auto_in_pause == 0U) {
+        if (elapsed >= AUTO_L298N_STEPS[s_auto_step].dur_ms) {
+            if ((uint8_t)(s_auto_step + 1U) >= AUTO_L298N_COUNT) {
+                s_auto_done = 1U;
+                motor_disarm_safe();
+                s_oled_dirty = 1U;
+                return;
+            }
+            s_auto_in_pause = 1U;
+            s_auto_step_t0  = now;
+            s_oled_dirty    = 1U;
+        }
+    } else {
+        if (elapsed >= AUTO_L298N_PAUSE_MS) {
+            s_auto_in_pause = 0U;
+            s_auto_step++;
+            s_auto_step_t0 = now;
+            s_oled_dirty   = 1U;
+        }
+    }
+
+    motor_apply_current();
+}
+
+static void fmt_fixed3(char *dst, size_t sz, float val)
+{
+    if (val < 0.0f) {
+        val = 0.0f;
+    }
+    int32_t m = (int32_t)(val * 1000.0f + 0.5f);
+    snprintf(dst, sz, "%ld.%03ld", (long)(m / 1000), (long)(m % 1000));
+}
+
+static void pid_adjust_param(uint8_t idx, int8_t dir, bool fast)
+{
+    int32_t mult = fast ? 5 : 1;
+    switch (idx) {
+    case 0U: {
+        int32_t m = (int32_t)(s_params.kp * 1000.0f + 0.5f) + ((int32_t)dir * 5 * mult);
+        if (m < 0)   { m = 0;   }
+        if (m > 500) { m = 500; }
+        s_params.kp = (float)m / 1000.0f;
+        break;
+    }
+    case 1U: {
+        int32_t m = (int32_t)(s_params.ki * 1000.0f + 0.5f) + ((int32_t)dir * 1 * mult);
+        if (m < 0)   { m = 0;   }
+        if (m > 100) { m = 100; }
+        s_params.ki = (float)m / 1000.0f;
+        break;
+    }
+    case 2U: {
+        int32_t m = (int32_t)(s_params.kd * 1000.0f + 0.5f) + ((int32_t)dir * 50 * mult);
+        if (m < 0)    { m = 0;    }
+        if (m > 5000) { m = 5000; }
+        s_params.kd = (float)m / 1000.0f;
+        break;
+    }
+    case 3U: {
+        int32_t spd = (int32_t)s_params.base_speed + ((int32_t)dir * SIMPLE_SPEED_STEP * mult);
+        if (spd < SIMPLE_MIN_SPEED) { spd = SIMPLE_MIN_SPEED; }
+        if (spd > SIMPLE_MAX_SPEED) { spd = SIMPLE_MAX_SPEED; }
+        s_params.base_speed = (int16_t)spd;
+        if (s_params.max_speed < s_params.base_speed) {
+            s_params.max_speed = s_params.base_speed;
+        }
+        break;
+    }
+    case 4U: {
+        int32_t lo  = (s_params.base_speed > 200) ? (int32_t)s_params.base_speed : 200;
+        int32_t spd = (int32_t)s_params.max_speed + ((int32_t)dir * SIMPLE_SPEED_STEP * mult);
+        if (spd < lo)            { spd = lo;            }
+        if (spd > MOTOR_CMD_MAX) { spd = MOTOR_CMD_MAX; }
+        s_params.max_speed = (int16_t)spd;
+        break;
+    }
+    case 5U: {
+        int32_t pct = (int32_t)Params_GetTurnSlow(&s_params) + ((int32_t)dir * 5 * mult);
+        if (pct < 0)  { pct = 0;  }
+        if (pct > 85) { pct = 85; }
+        Params_SetTurnSlow(&s_params, (uint8_t)pct);
+        break;
+    }
+    default:
+        break;
+    }
+}
+
 static void enter_mode(TestMode_t m)
 {
     motor_disarm_safe();
     Motor_SetFreqHz(1000U);
     Motor_SetSlowDecay(false);
-    s_mode       = m;
-    s_oled_dirty = 1U;
+    s_mode              = m;
+    s_oled_dirty        = 1U;
     Buttons_Drain();
 
-    if (m == MODE_SENSOR_TEST) {
+    if (m == MODE_TRACK_KIRI || m == MODE_TRACK_KANAN) {
+        Motor_SetSlowDecay(false);
+        if (s_params.base_speed < SIMPLE_MIN_SPEED) {
+            s_params.base_speed = SIMPLE_MIN_SPEED;
+        } else if (s_params.base_speed > SIMPLE_MAX_SPEED) {
+            s_params.base_speed = SIMPLE_MAX_SPEED;
+        }
+        if (s_params.max_speed < s_params.base_speed) {
+            s_params.max_speed = s_params.base_speed;
+        } else if (s_params.max_speed > MOTOR_CMD_MAX) {
+            s_params.max_speed = MOTOR_CMD_MAX;
+        }
+        s_track_arena = (m == MODE_TRACK_KIRI) ? TRACK_ARENA_LEFT : TRACK_ARENA_RIGHT;
+        Params_SetArenaSide(&s_params, (uint8_t)s_track_arena);
+        s_track_ignore_rel = 0U;
+        track_reset_match();
+        s_track_last_cyc   = DWT->CYCCNT;
+    } else if (m == MODE_SIMPLE_FOLLOW) {
+        /* Gunakan Fast Decay agar driver L298N tetap dingin & aman dari lonjakan arus */
+        Motor_SetSlowDecay(false);
+        if (s_params.base_speed < SIMPLE_MIN_SPEED) {
+            s_params.base_speed = SIMPLE_MIN_SPEED;
+        } else if (s_params.base_speed > SIMPLE_MAX_SPEED) {
+            s_params.base_speed = SIMPLE_MAX_SPEED;
+        }
+        if (s_params.max_speed < s_params.base_speed) {
+            s_params.max_speed = s_params.base_speed;
+        } else if (s_params.max_speed > MOTOR_CMD_MAX) {
+            s_params.max_speed = MOTOR_CMD_MAX;
+        }
+        SimpleFollow_Reset(&s_follow_ctrl, &s_params);
+        s_follow_out.state      = SF_STOP_WHITE;
+        s_follow_out.left       = 0;
+        s_follow_out.right      = 0;
+        s_follow_out.pos        = 0;
+        s_follow_out.eff_speed  = 0;
+        s_follow_out.pid_out    = 0;
+        s_follow_out.left_cnt   = 0U;
+        s_follow_out.right_cnt  = 0U;
+        s_follow_out.curve_flag = 0U;
+        s_follow_last_cyc       = DWT->CYCCNT;
+    } else if (m == MODE_PID_SETUP) {
+        s_pid_edit = 0U;
+    } else if (m == MODE_SENSOR_TEST) {
         s_sens_page = 0U;
         s_sens_hold = 0U;
     } else if (m == MODE_CALIB) {
         s_calib_running = 0U;
         s_calib_page    = 0U;
     } else if (m == MODE_MOTOR_PRESET) {
-        s_motor_phase = 0U;
+        s_motor_phase   = 0U;
+        s_auto_step     = 0U;
+        s_auto_in_pause = 0U;
+        s_auto_done     = 0U;
     } else if (m == MODE_MOTOR_MANUAL) {
         s_manual_spd = 400;
         apply_manual_profile(0U);
@@ -334,14 +613,18 @@ static void draw_pwm_bar(int x, int y, int w, int h, int16_t cmd)
 static void render_menu(void)
 {
     static const char *const ITEMS[MENU_ITEM_COUNT] = {
-        "1.Test Sensor 16CH",
-        "2.Kalibrasi Sensor",
-        "3.Test Motor Preset",
-        "4.Test Motor Manual",
-        "5.Test Layar OLED",
-        "6.Test Tombol & Pin"
+        "1.Arena KIRI(Merah)",
+        "2.Arena KANAN(Knng)",
+        "3.Ikut Garis (PID)",
+        "4.Setting PID & Spd",
+        "5.Test Sensor 16CH",
+        "6.Kalibrasi Sensor",
+        "7.Test Motor Preset",
+        "8.Test Motor Manual",
+        "9.Test Layar OLED",
+        "10.Test Tombol/Pin"
     };
-    char buf[24];
+    char buf[32];
 
     if (s_menu_idx < s_menu_top) {
         s_menu_top = s_menu_idx;
@@ -372,6 +655,223 @@ static void render_menu(void)
 
     SH1106_DrawLine(0, 53, 127, 53, true);
     SH1106_DrawString(0, 56, "U/D:Pilih  OK:Masuk");
+    SH1106_Update();
+}
+
+static void render_track_run(void)
+{
+    char buf[32];
+    const char *arena_short = TrackMap_ArenaShort(s_track_arena);
+    SH1106_Clear();
+
+    if (s_motor_armed) {
+        snprintf(buf, sizeof(buf), "ARENA %-5s  [RUN!]", arena_short);
+        SH1106_DrawString(0, 0, buf);
+        if (s_track_retry_cnt > 0U) {
+            snprintf(buf, sizeof(buf), "Retry#%u: %-11s",
+                     (unsigned)s_track_retry_cnt,
+                     TrackMap_CheckpointName(s_track_cp));
+        } else {
+            snprintf(buf, sizeof(buf), "Mulai : %-12s",
+                     TrackMap_CheckpointName(s_track_cp));
+        }
+        SH1106_DrawString(0, 14, buf);
+        snprintf(buf, sizeof(buf), "BaseSpd: %3d", (int)s_params.base_speed);
+        SH1106_DrawString(0, 26, buf);
+        SH1106_DrawString(0, 38, "Angkat/OK/BK: Retry");
+        SH1106_DrawString(0, 55, "OK/BK:Stop->Retry");
+    } else if (s_track_show_report) {
+        snprintf(buf, sizeof(buf), "%-5s *** FINISH! ***", arena_short);
+        SH1106_DrawString(0, 0, buf);
+
+        snprintf(buf, sizeof(buf), "Total : %3lu.%02lu dtk",
+                 (unsigned long)(s_track_race_ms / 1000U),
+                 (unsigned long)((s_track_race_ms % 1000U) / 10U));
+        SH1106_DrawString(0, 14, buf);
+
+        uint32_t run_ms = s_track_out.elapsed_ms;
+        snprintf(buf, sizeof(buf), "Run   : %3lu.%02lu dtk",
+                 (unsigned long)(run_ms / 1000U),
+                 (unsigned long)((run_ms % 1000U) / 10U));
+        SH1106_DrawString(0, 26, buf);
+
+        snprintf(buf, sizeof(buf), "Rty:%2ux  Max:%-5s",
+                 (unsigned)s_track_retry_cnt,
+                 TrackMap_CheckpointName(s_track_max_cp));
+        SH1106_DrawString(0, 38, buf);
+
+        SH1106_DrawString(0, 55, "OK:MatchBaru BK:Menu");
+    } else if (s_track_retry_ready) {
+        snprintf(buf, sizeof(buf), "%-5s RTY#%u->%s",
+                 arena_short,
+                 (unsigned)(s_track_retry_cnt + 1U),
+                 TrackMap_CheckpointName(s_track_cp));
+        SH1106_DrawString(0, 0, buf);
+
+        const int barW = 6, gap = 2, x0 = 1, base = 26;
+        for (int i = 0; i < SENSOR_COUNT; i++) {
+            int h = (int)((uint32_t)s_disp_norm[i] * 16U / (uint32_t)SENSOR_NORM_MAX);
+            int x = x0 + i * (barW + gap);
+            if (h > 0) {
+                SH1106_DrawFillRect(x, base - h, barW, h, true);
+            } else {
+                SH1106_DrawLine(x, base, x + barW - 1, base, true);
+            }
+        }
+        SH1106_DrawLine(64, 9, 64, 11, true);
+
+        snprintf(buf, sizeof(buf), "Stp:%2u/%2u [%s]",
+                 (unsigned)(s_track_last_step + 1U),
+                 (unsigned)s_track_out.step_count,
+                 (s_track_stop_reason == TRACK_ST_LOST_STOP) ? "LOST" : "STOP");
+        SH1106_DrawString(0, 29, buf);
+
+        snprintf(buf, sizeof(buf), "Tgt:%-17s",
+                 (s_track_out.step_label != NULL) ? s_track_out.step_label : "");
+        SH1106_DrawString(0, 41, buf);
+
+        SH1106_DrawString(0, 55, "OK:GO! U/D:CP Hld:Rst");
+    } else {
+        snprintf(buf, sizeof(buf), "%-5s S:%3d  [SIAP]",
+                 arena_short, (int)s_params.base_speed);
+        SH1106_DrawString(0, 0, buf);
+
+        const int barW = 6, gap = 2, x0 = 1, base = 26;
+        for (int i = 0; i < SENSOR_COUNT; i++) {
+            int h = (int)((uint32_t)s_disp_norm[i] * 16U / (uint32_t)SENSOR_NORM_MAX);
+            int x = x0 + i * (barW + gap);
+            if (h > 0) {
+                SH1106_DrawFillRect(x, base - h, barW, h, true);
+            } else {
+                SH1106_DrawLine(x, base, x + barW - 1, base, true);
+            }
+        }
+        SH1106_DrawLine(64, 9, 64, 11, true);
+
+        uint16_t start_idx = TrackMap_GetCheckpointIndex(s_track_arena, s_track_cp);
+        snprintf(buf, sizeof(buf), "Mulai:%-5s (%02u/%02u)",
+                 TrackMap_CheckpointName(s_track_cp),
+                 (unsigned)start_idx,
+                 (unsigned)s_track_out.step_count);
+        SH1106_DrawString(0, 29, buf);
+
+        snprintf(buf, sizeof(buf), "Tgt:%-17s",
+                 (s_track_out.step_label != NULL) ? s_track_out.step_label : "");
+        SH1106_DrawString(0, 41, buf);
+
+        SH1106_DrawString(0, 55, "U/D:CP OK:Run BK:Menu");
+    }
+
+    SH1106_Update();
+}
+
+static void render_simple_follow(void)
+{
+    char buf[32];
+    SH1106_Clear();
+
+    snprintf(buf, sizeof(buf), "PID HTM S:%3d %s",
+             (int)s_params.base_speed, s_motor_armed ? "[RUN!]" : "[STOP]");
+    SH1106_DrawString(0, 0, buf);
+
+    if (s_motor_armed) {
+        SH1106_DrawString(0, 14, "  ROBOT BERJALAN!");
+        snprintf(buf, sizeof(buf), "RemBelok:%2u%% SAFE",
+                 (unsigned)Params_GetTurnSlow(&s_params));
+        SH1106_DrawString(0, 26, buf);
+        SH1106_DrawString(0, 38, "Putih semua = STOP");
+        SH1106_DrawString(0, 55, "OK:Stop   BACK:Menu");
+    } else {
+        const int barW = 6, gap = 2, x0 = 1, base = 26;
+        for (int i = 0; i < SENSOR_COUNT; i++) {
+            int h = (int)((uint32_t)s_disp_norm[i] * 16U / (uint32_t)SENSOR_NORM_MAX);
+            int x = x0 + i * (barW + gap);
+            if (h > 0) {
+                SH1106_DrawFillRect(x, base - h, barW, h, true);
+            } else {
+                SH1106_DrawLine(x, base, x + barW - 1, base, true);
+            }
+        }
+        SH1106_DrawLine(64, 9, 64, 11, true);
+
+        snprintf(buf, sizeof(buf), "K:%u Kn:%u %-10s",
+                 (unsigned)s_follow_out.left_cnt,
+                 (unsigned)s_follow_out.right_cnt,
+                 SimpleFollow_StateName(s_follow_out.state));
+        SH1106_DrawString(0, 29, buf);
+
+        snprintf(buf, sizeof(buf), "E:%3d L:%+4d R:%+4d",
+                 (int)s_follow_out.eff_speed,
+                 (int)s_follow_out.left,
+                 (int)s_follow_out.right);
+        SH1106_DrawString(0, 41, buf);
+
+        SH1106_DrawString(0, 55, "U/D:Spd OK:Run BK:Ex");
+    }
+
+    SH1106_Update();
+}
+
+static void render_pid_setup(void)
+{
+    char buf[32];
+    char val_str[16];
+
+    if (s_pid_idx < s_pid_top) {
+        s_pid_top = s_pid_idx;
+    } else if (s_pid_idx >= (uint8_t)(s_pid_top + MENU_VISIBLE_ROWS)) {
+        s_pid_top = (uint8_t)(s_pid_idx - MENU_VISIBLE_ROWS + 1U);
+    }
+
+    SH1106_Clear();
+    SH1106_DrawString(0, 0, s_pid_edit ? "== EDIT NILAI ==" : "== SETTING PID ==");
+
+    for (uint8_t row = 0U; row < MENU_VISIBLE_ROWS; row++) {
+        uint8_t idx = (uint8_t)(s_pid_top + row);
+        if (idx >= PID_MENU_ITEMS) {
+            break;
+        }
+        char cur = (idx == s_pid_idx) ? (s_pid_edit ? '*' : '>') : ' ';
+        switch (idx) {
+        case 0U:
+            fmt_fixed3(val_str, sizeof(val_str), s_params.kp);
+            snprintf(buf, sizeof(buf), "%cKp      : %s", cur, val_str);
+            break;
+        case 1U:
+            fmt_fixed3(val_str, sizeof(val_str), s_params.ki);
+            snprintf(buf, sizeof(buf), "%cKi      : %s", cur, val_str);
+            break;
+        case 2U:
+            fmt_fixed3(val_str, sizeof(val_str), s_params.kd);
+            snprintf(buf, sizeof(buf), "%cKd      : %s", cur, val_str);
+            break;
+        case 3U:
+            snprintf(buf, sizeof(buf), "%cBaseSpd : %4d", cur, (int)s_params.base_speed);
+            break;
+        case 4U:
+            snprintf(buf, sizeof(buf), "%cMaxSpd  : %4d", cur, (int)s_params.max_speed);
+            break;
+        case 5U:
+            snprintf(buf, sizeof(buf), "%cRemBelok: %2u%%",
+                     cur, (unsigned)Params_GetTurnSlow(&s_params));
+            break;
+        case 6U:
+        default:
+            snprintf(buf, sizeof(buf), "%c[SIMPAN KE FLASH]", cur);
+            break;
+        }
+        SH1106_DrawString(0, 12 + (int)row * 10, buf);
+    }
+
+    if (s_pid_top > 0U) {
+        SH1106_DrawChar(122, 12, '^');
+    }
+    if ((uint8_t)(s_pid_top + MENU_VISIBLE_ROWS) < PID_MENU_ITEMS) {
+        SH1106_DrawChar(122, 42, 'v');
+    }
+
+    SH1106_DrawLine(0, 53, 127, 53, true);
+    SH1106_DrawString(0, 55, s_pid_edit ? "U/D:Ubah   OK:Selesai" : "OK:Edit HldOK:Default");
     SH1106_Update();
 }
 
@@ -560,21 +1060,54 @@ static void render_motor_preset(void)
     const MotorPhase_t *p = &MOTOR_PHASES[s_motor_phase];
 
     SH1106_Clear();
-    snprintf(buf, sizeof(buf), "MOTOR %02u/%02u %s",
-             (unsigned)(s_motor_phase + 1U),
-             (unsigned)MOTOR_PHASE_COUNT,
-             s_motor_armed ? "[RUN!]" : "[STOP]");
-    SH1106_DrawString(0, 0, buf);
+    if (p->kind == MP_AUTO_L298N) {
+        if (s_motor_armed) {
+            uint8_t st = (s_auto_step < AUTO_L298N_COUNT) ? s_auto_step : 0U;
+            snprintf(buf, sizeof(buf), "AUTO L298N %u/%u %s",
+                     (unsigned)(st + 1U),
+                     (unsigned)AUTO_L298N_COUNT,
+                     s_auto_in_pause ? "[JEDA]" : "[RUN!]");
+            SH1106_DrawString(0, 0, buf);
+            SH1106_DrawString(0, 12,
+                              s_auto_in_pause ? "Jeda aman (STOP)..." : AUTO_L298N_STEPS[st].label);
+            snprintf(buf, sizeof(buf), "L:%+5d   R:%+5d", (int)s_cmd_left, (int)s_cmd_right);
+            SH1106_DrawString(0, 24, buf);
+            draw_pwm_bar(2,  36, 60, 12, s_cmd_left);
+            draw_pwm_bar(66, 36, 60, 12, s_cmd_right);
+            SH1106_DrawString(0, 55, "OK/BK:Stop   U/D:Fase");
+        } else {
+            snprintf(buf, sizeof(buf), "MOTOR %02u/%02u [STOP]",
+                     (unsigned)(s_motor_phase + 1U),
+                     (unsigned)MOTOR_PHASE_COUNT);
+            SH1106_DrawString(0, 0, buf);
+            if (s_auto_done != 0U) {
+                SH1106_DrawString(0, 12, "AUTO L298N SELESAI!");
+                SH1106_DrawString(0, 24, "Cek arah R & L td!");
+            } else {
+                SH1106_DrawString(0, 12, p->name);
+                SH1106_DrawString(0, 24, "Angkat roda! OK:Run");
+            }
+            draw_pwm_bar(2,  36, 60, 12, 0);
+            draw_pwm_bar(66, 36, 60, 12, 0);
+            SH1106_DrawString(0, 55, "U/D:Fase OK:Run BK:Ex");
+        }
+    } else {
+        snprintf(buf, sizeof(buf), "MOTOR %02u/%02u %s",
+                 (unsigned)(s_motor_phase + 1U),
+                 (unsigned)MOTOR_PHASE_COUNT,
+                 s_motor_armed ? "[RUN!]" : "[STOP]");
+        SH1106_DrawString(0, 0, buf);
 
-    SH1106_DrawString(0, 12, p->name);
+        SH1106_DrawString(0, 12, p->name);
 
-    snprintf(buf, sizeof(buf), "L:%+5d   R:%+5d", (int)s_cmd_left, (int)s_cmd_right);
-    SH1106_DrawString(0, 24, buf);
+        snprintf(buf, sizeof(buf), "L:%+5d   R:%+5d", (int)s_cmd_left, (int)s_cmd_right);
+        SH1106_DrawString(0, 24, buf);
 
-    draw_pwm_bar(2,  36, 60, 12, s_cmd_left);
-    draw_pwm_bar(66, 36, 60, 12, s_cmd_right);
+        draw_pwm_bar(2,  36, 60, 12, s_cmd_left);
+        draw_pwm_bar(66, 36, 60, 12, s_cmd_right);
 
-    SH1106_DrawString(0, 55, "U/D:Fase OK:Run BK:Ex");
+        SH1106_DrawString(0, 55, "U/D:Fase OK:Run BK:Ex");
+    }
     SH1106_Update();
 }
 
@@ -596,7 +1129,7 @@ static void render_motor_manual(void)
 
     snprintf(buf, sizeof(buf), "PWM:%4luHz %s",
              (unsigned long)Motor_GetFreqHz(),
-             Motor_GetSlowDecay() ? "SLOW" : "FAST");
+             Motor_GetSlowDecay() ? "SLOW" : "L298N");
     SH1106_DrawString(0, 21, buf);
 
     snprintf(buf, sizeof(buf), "L:%+5d   R:%+5d",
@@ -746,8 +1279,148 @@ static void handle_input(void)
             } else if (press == BTN_DOWN) {
                 s_menu_idx = (uint8_t)((s_menu_idx + 1U) % MENU_ITEM_COUNT);
             } else if (press == BTN_OK) {
-                enter_mode((TestMode_t)(MODE_SENSOR_TEST + s_menu_idx));
+                enter_mode((TestMode_t)(MODE_TRACK_KIRI + s_menu_idx));
                 return;
+            }
+            break;
+
+        case MODE_TRACK_KIRI:
+        case MODE_TRACK_KANAN:
+            if (s_track_ignore_rel && (evt_btn == BTN_OK || evt_btn == BTN_BACK)) {
+                break;
+            }
+            if ((press == BTN_UP || lpress == BTN_UP) && !s_motor_armed) {
+                s_track_cp = (s_track_cp == TRACK_CP_START)
+                           ? (TrackCheckpoint_t)(TRACK_CP_COUNT - 1U)
+                           : (TrackCheckpoint_t)((uint8_t)s_track_cp - 1U);
+                s_track_max_cp = s_track_cp;
+                Params_SetStartCp(&s_params, (uint8_t)s_track_cp);
+                s_track_show_report = 0U;
+                TrackRunner_Prepare(&s_track_runner, &s_params, s_track_arena, s_track_cp);
+                track_sync_preview_meta();
+            } else if ((press == BTN_DOWN || lpress == BTN_DOWN) && !s_motor_armed) {
+                s_track_cp = (TrackCheckpoint_t)(((uint8_t)s_track_cp + 1U) % (uint8_t)TRACK_CP_COUNT);
+                s_track_max_cp = s_track_cp;
+                Params_SetStartCp(&s_params, (uint8_t)s_track_cp);
+                s_track_show_report = 0U;
+                TrackRunner_Prepare(&s_track_runner, &s_params, s_track_arena, s_track_cp);
+                track_sync_preview_meta();
+            } else if (press == BTN_OK) {
+                if (s_motor_armed) {
+                    motor_disarm_safe();
+                    TrackRunner_Stop(&s_track_runner);
+                    track_enter_retry_standby(TRACK_ST_IDLE);
+                } else if (s_track_show_report) {
+                    track_reset_match();
+                } else {
+                    if (s_track_retry_ready && s_track_retry_cnt < 9999U) {
+                        s_track_retry_cnt++;
+                    }
+                    TrackRunner_Prepare(&s_track_runner, &s_params, s_track_arena, s_track_cp);
+                    s_track_retry_ready = 0U;
+                    s_track_show_report = 0U;
+                    s_motor_armed       = 1U;
+                    s_oled_dirty        = 0U;
+                    if (s_oled_ok) {
+                        render_track_run();
+                    }
+                    TrackRunner_Start(&s_track_runner, &s_params);
+                    s_track_last_cyc = DWT->CYCCNT;
+                    Buttons_Drain();
+                    return;
+                }
+            } else if (lpress == BTN_OK && !s_motor_armed) {
+                track_reset_match();
+                Buttons_Drain();
+            } else if (press == BTN_BACK || lpress == BTN_BACK) {
+                if (!s_motor_armed) {
+                    enter_mode(MODE_MENU);
+                    return;
+                }
+            }
+            break;
+
+        case MODE_SIMPLE_FOLLOW:
+            if (press == BTN_UP || lpress == BTN_UP) {
+                if (s_params.base_speed <= (SIMPLE_MAX_SPEED - SIMPLE_SPEED_STEP)) {
+                    s_params.base_speed = (int16_t)(s_params.base_speed + SIMPLE_SPEED_STEP);
+                } else {
+                    s_params.base_speed = SIMPLE_MAX_SPEED;
+                }
+                if (s_params.max_speed < s_params.base_speed) {
+                    s_params.max_speed = s_params.base_speed;
+                }
+                if (s_motor_armed) {
+                    s_oled_dirty = 0U;
+                }
+            } else if (press == BTN_DOWN || lpress == BTN_DOWN) {
+                if (s_params.base_speed >= (SIMPLE_MIN_SPEED + SIMPLE_SPEED_STEP)) {
+                    s_params.base_speed = (int16_t)(s_params.base_speed - SIMPLE_SPEED_STEP);
+                } else {
+                    s_params.base_speed = SIMPLE_MIN_SPEED;
+                }
+                if (s_motor_armed) {
+                    s_oled_dirty = 0U;
+                }
+            } else if (press == BTN_OK) {
+                if (s_motor_armed) {
+                    motor_disarm_safe();
+                    s_oled_dirty = 1U;
+                } else {
+                    s_motor_armed = 1U;
+                    s_oled_dirty  = 0U;
+                    /* Gambar layar RUN sebelum motor aktif agar tidak delay I2C saat jalan */
+                    if (s_oled_ok) {
+                        render_simple_follow();
+                    }
+                    SimpleFollow_Reset(&s_follow_ctrl, &s_params);
+                    s_follow_last_cyc = DWT->CYCCNT;
+                    Buttons_Drain();
+                    return;
+                }
+            } else if (press == BTN_BACK || lpress == BTN_BACK) {
+                enter_mode(MODE_MENU);
+                return;
+            }
+            break;
+
+        case MODE_PID_SETUP:
+            if (s_pid_edit) {
+                if (press == BTN_UP || lpress == BTN_UP) {
+                    pid_adjust_param(s_pid_idx, 1, (lpress == BTN_UP));
+                } else if (press == BTN_DOWN || lpress == BTN_DOWN) {
+                    pid_adjust_param(s_pid_idx, -1, (lpress == BTN_DOWN));
+                } else if (press == BTN_OK || press == BTN_BACK || lpress == BTN_BACK) {
+                    s_pid_edit = 0U;
+                }
+            } else {
+                if (press == BTN_UP) {
+                    s_pid_idx = (s_pid_idx == 0U)
+                              ? (PID_MENU_ITEMS - 1U)
+                              : (uint8_t)(s_pid_idx - 1U);
+                } else if (press == BTN_DOWN) {
+                    s_pid_idx = (uint8_t)((s_pid_idx + 1U) % PID_MENU_ITEMS);
+                } else if (press == BTN_OK) {
+                    if (s_pid_idx == (PID_MENU_ITEMS - 1U)) {
+                        show_flash_message("MENYIMPAN FLASH...", "Sektor 7 (128KB)", 0U);
+                        if (Storage_Save(&s_params)) {
+                            s_flash_loaded = 1U;
+                            show_flash_message("PID TERSIMPAN!", "Tersimpan di Flash", 800U);
+                        } else {
+                            show_flash_message("GAGAL SIMPAN!", "Aktif di RAM saja", 800U);
+                        }
+                        Buttons_Drain();
+                    } else {
+                        s_pid_edit = 1U;
+                    }
+                } else if (lpress == BTN_OK) {
+                    Params_ResetPidDefaults(&s_params);
+                    show_flash_message("PID RESET DEFAULT", "Tekan Simpan u/Flash", 800U);
+                    Buttons_Drain();
+                } else if (press == BTN_BACK || lpress == BTN_BACK) {
+                    enter_mode(MODE_MENU);
+                    return;
+                }
             }
             break;
 
@@ -773,7 +1446,7 @@ static void handle_input(void)
                 if (press == BTN_OK || lpress == BTN_OK) {
                     s_calib_running = 0U;
                     Calib_Finish(&s_params);
-                    show_flash_message("MENYIMPAN FLASH...", "Sektor 5 (128KB)", 0U);
+                    show_flash_message("MENYIMPAN FLASH...", "Sektor 7 (128KB)", 0U);
                     bool saved = Storage_Save(&s_params);
                     if (saved) {
                         s_flash_loaded = 1U;
@@ -817,15 +1490,27 @@ static void handle_input(void)
         case MODE_MOTOR_PRESET:
             if (press == BTN_UP) {
                 motor_disarm_safe();
+                s_auto_done = 0U;
                 s_motor_phase = (s_motor_phase == 0U)
                               ? (MOTOR_PHASE_COUNT - 1U)
                               : (uint8_t)(s_motor_phase - 1U);
             } else if (press == BTN_DOWN) {
                 motor_disarm_safe();
+                s_auto_done = 0U;
                 s_motor_phase = (uint8_t)((s_motor_phase + 1U) % MOTOR_PHASE_COUNT);
             } else if (press == BTN_OK) {
-                s_motor_armed = (uint8_t)!s_motor_armed;
-                motor_apply_current();
+                if (s_motor_armed) {
+                    motor_disarm_safe();
+                } else {
+                    s_motor_armed = 1U;
+                    if (MOTOR_PHASES[s_motor_phase].kind == MP_AUTO_L298N) {
+                        s_auto_step     = 0U;
+                        s_auto_in_pause = 0U;
+                        s_auto_done     = 0U;
+                        s_auto_step_t0  = HAL_GetTick();
+                    }
+                    motor_apply_current();
+                }
             } else if (press == BTN_BACK || lpress == BTN_BACK) {
                 enter_mode(MODE_MENU);
                 return;
@@ -920,8 +1605,22 @@ static void handle_input(void)
         }
     }
 
-    /* Hentikan motor seketika saat tombol BACK ditekan di mode motor */
-    if ((s_mode == MODE_MOTOR_PRESET || s_mode == MODE_MOTOR_MANUAL) && s_motor_armed) {
+    if (s_track_ignore_rel && ((Buttons_GetRawMask() & ((1U << 2) | (1U << 3))) == 0U)) {
+        s_track_ignore_rel = 0U;
+        Buttons_Drain();
+    }
+
+    /* Hentikan motor seketika saat tombol OK/BACK ditekan di mode track, atau BACK di mode lain */
+    if ((s_mode == MODE_TRACK_KIRI || s_mode == MODE_TRACK_KANAN) && s_motor_armed) {
+        if (Buttons_GetRawMask() & ((1U << 2) | (1U << 3))) {
+            motor_disarm_safe();
+            TrackRunner_Stop(&s_track_runner);
+            track_enter_retry_standby(TRACK_ST_IDLE);
+            Buttons_Drain();
+            s_track_ignore_rel = 1U;
+        }
+    } else if ((s_mode == MODE_SIMPLE_FOLLOW || s_mode == MODE_MOTOR_PRESET || s_mode == MODE_MOTOR_MANUAL)
+               && s_motor_armed) {
         if (Buttons_GetRawMask() & (1U << 3)) {
             motor_disarm_safe();
             s_oled_dirty = 1U;
@@ -988,8 +1687,93 @@ void App_Update(void)
 
     handle_input();
 
-    /* Pembacaan sensor 16CH saat di MODE_SENSOR_TEST atau kalibrasi aktif */
-    if (s_mode == MODE_SENSOR_TEST) {
+    bool track_mode = (s_mode == MODE_TRACK_KIRI || s_mode == MODE_TRACK_KANAN);
+
+    /* Pembacaan sensor 16CH saat di mode track, simple follow, sensor test, atau kalibrasi */
+    if (track_mode) {
+        uint16_t raw[SENSOR_COUNT];
+        Sensor_ReadRaw(raw);
+
+        uint32_t cyc = DWT->CYCCNT;
+        uint32_t mhz = SystemCoreClock / 1000000U;
+        if (mhz < 1U) {
+            mhz = 1U;
+        }
+        float dt_ms = (float)(cyc - s_track_last_cyc) / ((float)mhz * 1000.0f);
+        s_track_last_cyc = cyc;
+
+        TrackRunner_Step(&s_track_runner, &s_params, raw, dt_ms,
+                         (s_motor_armed != 0U), &s_track_out);
+
+        for (int i = 0; i < SENSOR_COUNT; i++) {
+            s_disp_norm[i] = s_track_out.line_norm[i];
+        }
+
+        if (s_motor_armed) {
+            if ((uint8_t)s_track_out.last_cp > (uint8_t)s_track_max_cp) {
+                s_track_max_cp = s_track_out.last_cp;
+            }
+            if (s_track_out.state == TRACK_ST_FINISHED || s_track_out.state == TRACK_ST_LOST_STOP) {
+                if (s_track_out.brake != 0U) {
+                    Motor_Brake();
+                    HAL_Delay(60U);
+                }
+                motor_disarm_safe();
+                track_enter_retry_standby(s_track_out.state);
+            } else if (s_track_out.brake != 0U) {
+                Motor_Brake();
+                s_cmd_left  = 0;
+                s_cmd_right = 0;
+            } else {
+                Motor_Set(s_track_out.left, s_track_out.right);
+                s_cmd_left  = s_track_out.left;
+                s_cmd_right = s_track_out.right;
+            }
+        } else {
+            Motor_Coast();
+            s_cmd_left  = 0;
+            s_cmd_right = 0;
+        }
+    } else if (s_mode == MODE_SIMPLE_FOLLOW) {
+        uint16_t raw[SENSOR_COUNT];
+        uint16_t norm[SENSOR_COUNT];
+        Params_t p_black = s_params;
+        p_black.invert = 0U;
+
+        Sensor_ReadRaw(raw);
+
+        uint32_t cyc = DWT->CYCCNT;
+        uint32_t mhz = SystemCoreClock / 1000000U;
+        if (mhz < 1U) {
+            mhz = 1U;
+        }
+        float dt_ms = (float)(cyc - s_follow_last_cyc) / ((float)mhz * 1000.0f);
+        s_follow_last_cyc = cyc;
+
+        Calib_Normalize(&p_black, raw, norm);
+        SimpleFollow_Step(&s_follow_ctrl, &s_params, norm, dt_ms,
+                          (s_motor_armed != 0U), &s_follow_out);
+
+        for (int i = 0; i < SENSOR_COUNT; i++) {
+            s_disp_norm[i] = norm[i];
+        }
+
+        if (s_motor_armed) {
+            if (s_follow_out.state == SF_STOP_WHITE) {
+                Motor_Coast();
+                s_cmd_left  = 0;
+                s_cmd_right = 0;
+            } else {
+                Motor_Set(s_follow_out.left, s_follow_out.right);
+                s_cmd_left  = s_follow_out.left;
+                s_cmd_right = s_follow_out.right;
+            }
+        } else {
+            Motor_Coast();
+            s_cmd_left  = 0;
+            s_cmd_right = 0;
+        }
+    } else if (s_mode == MODE_SENSOR_TEST) {
         uint16_t raw[SENSOR_COUNT];
         uint16_t norm[SENSOR_COUNT];
         bool     vis = false;
@@ -1009,7 +1793,18 @@ void App_Update(void)
         uint16_t raw[SENSOR_COUNT];
         Sensor_ReadRaw(raw);
         Calib_Update(raw);
+    } else if (s_mode == MODE_MOTOR_PRESET || s_mode == MODE_MOTOR_MANUAL) {
+        if (s_motor_armed != 0U) {
+            if (s_mode == MODE_MOTOR_PRESET &&
+                MOTOR_PHASES[s_motor_phase].kind == MP_AUTO_L298N) {
+                motor_auto_l298n_tick(now);
+            } else {
+                motor_apply_current();
+            }
+        }
     }
+
+    bool follow_running = ((s_mode == MODE_SIMPLE_FOLLOW || track_mode) && s_motor_armed);
 
     /* Heartbeat PC13: cepat (100 ms) saat motor [RUN!] atau kalibrasi aktif */
     uint32_t led_period = (s_motor_armed || (s_mode == MODE_CALIB && s_calib_running)) ? 100U : 500U;
@@ -1018,8 +1813,8 @@ void App_Update(void)
         HAL_GPIO_TogglePin(LED_PORT, LED_PIN);
     }
 
-    /* Hot-plug retry jika OLED belum terdeteksi saat boot */
-    if (!s_oled_ok && (now - s_last_oled_retry) >= 500U) {
+    /* Hot-plug retry jika OLED belum terdeteksi saat boot (jangan ganggu loop jalan) */
+    if (!follow_running && !s_oled_ok && (now - s_last_oled_retry) >= 500U) {
         s_last_oled_retry = now;
         oled_init_safe(false);
         if (s_oled_ok) {
@@ -1027,28 +1822,36 @@ void App_Update(void)
         }
     }
 
-    /* Dirty-driven OLED refresh */
-    bool live_mode = (s_mode == MODE_SENSOR_TEST)
+    /* Dirty-driven OLED refresh (saat follow_running, redraw hanya saat s_oled_dirty) */
+    bool live_mode = (track_mode && !s_motor_armed && !s_track_show_report)
+                  || (s_mode == MODE_SIMPLE_FOLLOW && !s_motor_armed)
+                  || (s_mode == MODE_SENSOR_TEST)
                   || (s_mode == MODE_CALIB && s_calib_running)
                   || (s_mode == MODE_OLED_TEST && s_oled_page == 4U);
     uint32_t bg_period = live_mode ? OLED_LIVE_MS : OLED_BG_REFRESH_MS;
 
-    if ((s_oled_ok && (now - s_last_oled) >= bg_period) || s_oled_dirty) {
+    if ((!follow_running && s_oled_ok && (now - s_last_oled) >= bg_period) || s_oled_dirty) {
         uint32_t t0 = HAL_GetTick();
         s_oled_dirty = 0U;
         switch (s_mode) {
-        case MODE_MENU:         render_menu();         break;
-        case MODE_SENSOR_TEST:  render_sensor_test();  break;
-        case MODE_CALIB:        render_calib();        break;
-        case MODE_MOTOR_PRESET: render_motor_preset(); break;
-        case MODE_MOTOR_MANUAL: render_motor_manual(); break;
-        case MODE_OLED_TEST:    render_oled_test();    break;
-        case MODE_BUTTON_TEST:  render_button_test();  break;
+        case MODE_MENU:          render_menu();          break;
+        case MODE_TRACK_KIRI:
+        case MODE_TRACK_KANAN:   render_track_run();     break;
+        case MODE_SIMPLE_FOLLOW: render_simple_follow(); break;
+        case MODE_PID_SETUP:     render_pid_setup();     break;
+        case MODE_SENSOR_TEST:   render_sensor_test();   break;
+        case MODE_CALIB:         render_calib();         break;
+        case MODE_MOTOR_PRESET:  render_motor_preset();  break;
+        case MODE_MOTOR_MANUAL:  render_motor_manual();  break;
+        case MODE_OLED_TEST:     render_oled_test();     break;
+        case MODE_BUTTON_TEST:   render_button_test();   break;
         }
         uint32_t t1 = HAL_GetTick();
         s_last_frame_ms = t1 - t0;
         s_last_oled     = t1;
     }
 
-    HAL_Delay(1);
+    if (!follow_running) {
+        HAL_Delay(1);
+    }
 }

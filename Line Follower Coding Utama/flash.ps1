@@ -1,4 +1,4 @@
-# flash.ps1 — Flash firmware Line Follower Coding Utama ke STM32F401CCU6 via ST-Link
+# flash.ps1 — Flash firmware Line Follower Coding Utama ke STM32F411CEU6 via ST-Link
 #
 # Pakai:  .\flash.ps1
 # Butuh: build\Line_Follower_Coding_Utama.elf (jalankan .\build.ps1 dulu)
@@ -21,7 +21,7 @@ Write-Host "=== Cek ST-Link ===" -ForegroundColor Cyan
 & $cli -l | Select-String -Pattern "ST-Link Probe|ST-LINK SN|No ST-Link"
 
 Write-Host ""
-Write-Host "=== Flash STM32F401CCU6 ===" -ForegroundColor Cyan
+Write-Host "=== Flash STM32F411CEU6 ===" -ForegroundColor Cyan
 & $cli -c port=SWD -w $elf -v -rst
 
 if ($LASTEXITCODE -ne 0) {
@@ -35,6 +35,6 @@ if ($LASTEXITCODE -ne 0) {
 
 Write-Host ""
 Write-Host "=== Selesai ===" -ForegroundColor Green
-Write-Host "Firmware berhasil di-flash ke STM32F401CCU6."
+Write-Host "Firmware berhasil di-flash ke STM32F411CEU6."
 Write-Host "Navigasi menu OLED dengan tombol:"
 Write-Host "  UP (PA7), DOWN (PA6), OK (PA5), BACK (PA4)"
