@@ -26,6 +26,10 @@ typedef struct {
     uint8_t raw_right_half;
     uint8_t raw_mid_white;
     uint8_t raw_mid_blk;
+    uint8_t raw_front_blk;
+    uint8_t raw_front_white;
+    uint8_t raw_front_edge_l;
+    uint8_t raw_front_edge_r;
 } TrackFeat_t;
 
 static int32_t clamp_i32(int32_t v, int32_t lo, int32_t hi)
@@ -76,8 +80,12 @@ static void extract_features(const uint16_t raw_blk[SENSOR_COUNT],
     f->raw_right_blk  = 0U;
     f->raw_left_half  = 0U;
     f->raw_right_half = 0U;
-    f->raw_mid_white  = 0U;
-    f->raw_mid_blk    = 0U;
+    f->raw_mid_white    = 0U;
+    f->raw_mid_blk      = 0U;
+    f->raw_front_blk    = 0U;
+    f->raw_front_white  = 0U;
+    f->raw_front_edge_l = 0U;
+    f->raw_front_edge_r = 0U;
 
     bool in_cluster = false;
     uint8_t cur_start = 0U;
@@ -120,10 +128,14 @@ static void extract_features(const uint16_t raw_blk[SENSOR_COUNT],
             if (i < 8U)   { f->raw_left_half++; }
             else          { f->raw_right_half++; }
             if (i >= 3U && i <= 12U) { f->raw_mid_blk++; }
+            if (i >= 4U && i <= 11U) { f->raw_front_blk++; }
         } else {
             if (i >= 3U && i <= 12U) { f->raw_mid_white++; }
+            if (i >= 4U && i <= 11U) { f->raw_front_white++; }
         }
     }
+    f->raw_front_edge_l = (raw_blk[4] >= (uint16_t)TRACK_LINE_TH) ? 1U : 0U;
+    f->raw_front_edge_r = (raw_blk[11] >= (uint16_t)TRACK_LINE_TH) ? 1U : 0U;
 }
 
 static int16_t weighted_pos_range(const uint16_t line[SENSOR_COUNT], int lo, int hi, bool *ok)
@@ -275,7 +287,7 @@ static int16_t compute_position(TrackFollowMode_t mode,
     case FM_BIAS_LEFT:
     case FM_BIAS_RIGHT: {
         bool bias_right = (mode == FM_BIAS_RIGHT);
-        if (f->front_cnt > 0U) {
+        if (f->center_cnt > 0U) {
             int win_lo = (line[4] >= (uint16_t)TRACK_LINE_TH && line[3] >= (uint16_t)TRACK_LINE_TH) ? 3 : 4;
             int win_hi = (line[11] >= (uint16_t)TRACK_LINE_TH && line[12] >= (uint16_t)TRACK_LINE_TH) ? 12 : 11;
             pos = bias_pos_in_range(line, win_lo, win_hi, bias_right, &ok);
@@ -291,7 +303,7 @@ static int16_t compute_position(TrackFollowMode_t mode,
             *vis = true;
             return 0;
         }
-        if (f->front_cnt > 0U) {
+        if (f->center_cnt > 0U) {
             int lo = (line[4] >= (uint16_t)TRACK_LINE_TH && line[3] >= (uint16_t)TRACK_LINE_TH) ? 3 : 4;
             int hi = (line[11] >= (uint16_t)TRACK_LINE_TH && line[12] >= (uint16_t)TRACK_LINE_TH) ? 12 : 11;
             pos = weighted_pos_range(line, lo, hi, &ok);
@@ -314,7 +326,7 @@ static int16_t compute_position(TrackFollowMode_t mode,
 
     case FM_CENTER:
     default:
-        if (f->front_cnt > 0U) {
+        if (f->center_cnt > 0U) {
             int lo = (line[4] >= (uint16_t)TRACK_LINE_TH && line[3] >= (uint16_t)TRACK_LINE_TH) ? 3 : 4;
             int hi = (line[11] >= (uint16_t)TRACK_LINE_TH && line[12] >= (uint16_t)TRACK_LINE_TH) ? 12 : 11;
             pos = weighted_pos_range(line, lo, hi, &ok);
@@ -326,12 +338,29 @@ static int16_t compute_position(TrackFollowMode_t mode,
     }
 }
 
+static void classify_junction(const TrackFeat_t *f,
+                              bool *is_left,
+                              bool *is_right,
+                              bool *is_t)
+{
+    *is_t     = ((f->left_outer >= 2U && f->right_outer >= 2U) ||
+                 (f->cnt >= 6U && f->left_outer >= 2U && f->right_outer >= 1U && f->right_half >= 2U) ||
+                 (f->cnt >= 6U && f->right_outer >= 2U && f->left_outer >= 1U && f->left_half >= 2U) ||
+                 (f->cnt >= 7U && f->left_half >= 3U && f->right_half >= 3U));
+    *is_left  = (((f->left_half >= 4U && f->left_wing >= 1U) ||
+                  (f->left_wing >= 2U && f->left_half >= 3U)) &&
+                 (f->right_wing == 0U));
+    *is_right = (((f->right_half >= 4U && f->right_wing >= 1U) ||
+                  (f->right_wing >= 2U && f->right_half >= 3U)) &&
+                 (f->left_wing == 0U));
+}
+
 static bool eval_trigger_cond(TrackTrigger_t trig, const TrackFeat_t *f, float *req_debounce)
 {
-    bool is_left  = (f->left_half >= 4U && f->left_wing >= 1U && f->right_outer == 0U);
-    bool is_right = (f->right_half >= 4U && f->right_wing >= 1U && f->left_outer == 0U);
-    bool is_t     = ((f->left_outer >= 2U && f->right_outer >= 2U) ||
-                     (f->cnt >= 7U && f->left_half >= 3U && f->right_half >= 3U));
+    bool is_left  = false;
+    bool is_right = false;
+    bool is_t     = false;
+    classify_junction(f, &is_left, &is_right, &is_t);
 
     *req_debounce = TRACK_TRIG_DEBOUNCE_MS;
 
@@ -352,12 +381,18 @@ static bool eval_trigger_cond(TrackTrigger_t trig, const TrackFeat_t *f, float *
         return (f->cnt >= 10U);
     case TRIG_ENTER_INVERT:
         *req_debounce = TRACK_INV_DEBOUNCE_MS;
-        return (f->raw_blk_cnt >= 9U && f->raw_left_blk >= 3U &&
-                f->raw_right_blk >= 3U && f->raw_mid_white >= 1U);
-    case TRIG_EXIT_INVERT:
+        return (f->raw_blk_cnt >= 8U && f->raw_left_blk >= 2U &&
+                f->raw_right_blk >= 2U && f->raw_mid_white >= 1U);
+    case TRIG_EXIT_INVERT: {
         *req_debounce = TRACK_INV_DEBOUNCE_MS;
-        return ((SENSOR_COUNT - (int)f->raw_blk_cnt) >= 9 &&
-                f->raw_left_blk <= 1U && f->raw_right_blk <= 1U && f->raw_mid_blk >= 1U);
+        bool full_exit  = ((SENSOR_COUNT - (int)f->raw_blk_cnt) >= 9 &&
+                           f->raw_left_blk <= 1U && f->raw_right_blk <= 1U && f->raw_mid_blk >= 1U);
+        bool front_exit = (f->raw_front_white >= 5U &&
+                           f->raw_front_blk >= 1U && f->raw_front_blk <= 3U &&
+                           f->raw_front_edge_l == 0U && f->raw_front_edge_r == 0U &&
+                           f->raw_mid_blk >= 1U);
+        return (full_exit || front_exit);
+    }
     case TRIG_SPLIT:
         return (f->cluster_cnt >= 2U);
     case TRIG_SOLID_RIGHT:
@@ -375,6 +410,43 @@ static bool eval_trigger_cond(TrackTrigger_t trig, const TrackFeat_t *f, float *
     case TRIG_NONE:
     default:
         return false;
+    }
+}
+
+static bool is_junction_trigger(TrackTrigger_t trig)
+{
+    switch (trig) {
+    case TRIG_LEFT:
+    case TRIG_RIGHT:
+    case TRIG_T_OR_CROSS:
+    case TRIG_LEFT_OR_T:
+    case TRIG_RIGHT_OR_T:
+    case TRIG_T_OR_SPLIT:
+    case TRIG_SPLIT:
+    case TRIG_ALL_BLACK:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static bool is_trigger_clear(TrackTrigger_t trig, const TrackFeat_t *f)
+{
+    float dummy = 0.0f;
+    if (eval_trigger_cond(trig, f, &dummy)) {
+        return false;
+    }
+    switch (trig) {
+    case TRIG_LEFT:
+    case TRIG_LEFT_OR_T:
+        return (f->left_wing == 0U);
+    case TRIG_RIGHT:
+    case TRIG_RIGHT_OR_T:
+        return (f->right_wing == 0U);
+    case TRIG_T_OR_CROSS:
+        return (f->left_outer == 0U || f->right_outer == 0U);
+    default:
+        return true;
     }
 }
 
@@ -418,6 +490,8 @@ static void advance_step(TrackRunner_t *tr)
     tr->step_dist_cm  = 0.0f;
     tr->clean_dist_cm = 0.0f;
     tr->trig_hold_ms  = 0.0f;
+    tr->trig_armed    = 0U;
+    tr->trig_clear_ms = 0.0f;
     tr->lost_ms       = 0.0f;
     tr->vis_hold_ms   = 0.0f;
     tr->spin_burst_ms = 0.0f;
@@ -457,7 +531,6 @@ static void run_zone_follow(TrackRunner_t *tr,
 
     int32_t turn_outer = clamp_i32(step_base - (((step_base - turn_floor) * 35) / 100),
                                    SIMPLE_MIN_SPEED, max_spd);
-    int32_t rev_lim    = (step_base > 260) ? 260 : step_base;
 
     int32_t outer;
     int32_t inner;
@@ -471,14 +544,16 @@ static void run_zone_follow(TrackRunner_t *tr,
     } else if (abs_pos <= 2600) {
         outer = turn_outer;
         inner = (step_base * 25) / 100;
-    } else if (abs_pos <= 4000) {
-        int32_t rev = (step_base * 20) / 100;
+    } else if (abs_pos <= 3600) {
         outer = turn_outer;
-        inner = -((rev < 120) ? rev : 120);
+        inner = 0;
     } else {
-        int32_t rev = (step_base * 55) / 100;
-        outer = turn_outer;
-        inner = -((rev < rev_lim) ? rev : rev_lim);
+        int32_t sharp_outer = (turn_outer < TRACK_OUTER_SHARP_MIN) ? TRACK_OUTER_SHARP_MIN : turn_outer;
+        int32_t rev = (step_base * 80) / 100;
+        if (rev < TRACK_REV_MIN_PWM) { rev = TRACK_REV_MIN_PWM; }
+        if (rev > TRACK_MAX_REV_PWM) { rev = TRACK_MAX_REV_PWM; }
+        outer = clamp_i32(sharp_outer, SIMPLE_MIN_SPEED, max_spd);
+        inner = -rev;
     }
 
     int32_t l;
@@ -495,8 +570,8 @@ static void run_zone_follow(TrackRunner_t *tr,
     }
 
     tr->eff_speed = (int16_t)outer;
-    *out_l = (int16_t)clamp_i32(l, -rev_lim, max_spd);
-    *out_r = (int16_t)clamp_i32(r, -rev_lim, max_spd);
+    *out_l = (int16_t)clamp_i32(l, -TRACK_MAX_REV_PWM, max_spd);
+    *out_r = (int16_t)clamp_i32(r, -TRACK_MAX_REV_PWM, max_spd);
 }
 
 static void run_action(TrackRunner_t *tr,
@@ -516,7 +591,7 @@ static void run_action(TrackRunner_t *tr,
     switch (step->action) {
     case ACT_STRAIGHT: {
         float dur = (step->action_ms > 0U) ? (float)step->action_ms : 70.0f;
-        int16_t fwd = (int16_t)((step_base * 80) / 100);
+        int16_t fwd = (int16_t)clamp_i32((step_base * 80) / 100, SIMPLE_MIN_SPEED, MOTOR_CMD_MAX);
         out->left  = fwd;
         out->right = fwd;
         if (tr->act_elapsed_ms >= dur) {
@@ -529,7 +604,7 @@ static void run_action(TrackRunner_t *tr,
     case ACT_TURN_RIGHT: {
         bool is_left = (step->action == ACT_TURN_LEFT);
         if (tr->act_phase == 0U) {
-            int16_t push_spd = (int16_t)((step_base * 75) / 100);
+            int16_t push_spd = (int16_t)clamp_i32((step_base * 75) / 100, SIMPLE_MIN_SPEED, MOTOR_CMD_MAX);
             out->left  = push_spd;
             out->right = push_spd;
             if (tr->act_elapsed_ms >= tr->act_push_ms) {
@@ -545,7 +620,8 @@ static void run_action(TrackRunner_t *tr,
             out->right = (int16_t)(is_left ? spin_spd : -spin_spd);
 
             bool relock = (f->center_cnt >= 1U) &&
-                          ((tr->act_saw_clear != 0U) || (tr->act_elapsed_ms >= 140.0f));
+                          ((tr->act_saw_clear != 0U) || (tr->act_elapsed_ms >= 140.0f)) &&
+                          ((f->cnt <= 7U) || (tr->act_elapsed_ms >= 220.0f));
             if ((tr->act_elapsed_ms >= TRACK_TURN_MIN_MS && relock) ||
                 (tr->act_elapsed_ms >= TRACK_TURN_TIMEOUT_MS)) {
                 tr->last_pos      = 0;
@@ -647,6 +723,8 @@ void TrackRunner_Prepare(TrackRunner_t *tr,
     tr->step_dist_cm   = 0.0f;
     tr->clean_dist_cm  = 0.0f;
     tr->trig_hold_ms   = 0.0f;
+    tr->trig_armed     = 0U;
+    tr->trig_clear_ms  = 0.0f;
     tr->lost_ms        = 0.0f;
     tr->vis_hold_ms    = 0.0f;
     tr->spin_burst_ms  = 0.0f;
@@ -810,15 +888,17 @@ void TrackRunner_Step(TrackRunner_t *tr,
             extract_features(raw_blk, line, &feat);
         }
 
-        if (feat.center_cnt == 0U && feat.left_wing >= 1U && feat.right_wing == 0U) {
+        if (feat.left_wing >= 1U && feat.right_wing == 0U &&
+            (feat.center_cnt == 0U || feat.left_wing >= 2U)) {
             tr->last_wing_dir = -1;
             tr->wing_decay_ms = 0.0f;
-        } else if (feat.center_cnt == 0U && feat.right_wing >= 1U && feat.left_wing == 0U) {
+        } else if (feat.right_wing >= 1U && feat.left_wing == 0U &&
+                   (feat.center_cnt == 0U || feat.right_wing >= 2U)) {
             tr->last_wing_dir = 1;
             tr->wing_decay_ms = 0.0f;
         } else if (feat.center_cnt >= 1U && feat.left_wing == 0U && feat.right_wing == 0U) {
             tr->wing_decay_ms += dt;
-            if (tr->wing_decay_ms >= 60.0f) {
+            if (tr->wing_decay_ms >= 50.0f) {
                 tr->last_wing_dir = 0;
             }
         }
@@ -826,6 +906,19 @@ void TrackRunner_Step(TrackRunner_t *tr,
         bool vis = false;
         int16_t pos = compute_position(step->follow_mode, raw_blk, line, &feat, &vis);
         int32_t step_base = compute_step_base(params, step);
+
+        if (tr->trig_armed == 0U) {
+            if (!is_junction_trigger(step->trigger)) {
+                tr->trig_armed = 1U;
+            } else if (is_trigger_clear(step->trigger, &feat)) {
+                tr->trig_clear_ms += dt;
+                if (tr->trig_clear_ms >= TRACK_TRIG_CLEAR_MS) {
+                    tr->trig_armed = 1U;
+                }
+            } else {
+                tr->trig_clear_ms = 0.0f;
+            }
+        }
 
         bool trig_fired = false;
         if (tr->step_dist_cm >= (float)step->min_dist) {
@@ -840,7 +933,7 @@ void TrackRunner_Step(TrackRunner_t *tr,
                 }
             } else if (step->trigger != TRIG_NONE) {
                 float req_deb = TRACK_TRIG_DEBOUNCE_MS;
-                if (eval_trigger_cond(step->trigger, &feat, &req_deb)) {
+                if ((tr->trig_armed != 0U) && eval_trigger_cond(step->trigger, &feat, &req_deb)) {
                     tr->trig_hold_ms += dt;
                     if (tr->trig_hold_ms >= req_deb) {
                         trig_fired = true;
@@ -890,8 +983,12 @@ void TrackRunner_Step(TrackRunner_t *tr,
                                  (tr->last_wing_dir == 0) &&
                                  (tr->lost_ms < TRACK_MICRO_GAP_MS);
 
-                if ((step->gap_bridge != 0U && abs_last < TRACK_GAP_POS_MAX && tr->lost_ms < TRACK_GAP_MAX_MS) ||
-                    micro_gap) {
+                bool can_gap_bridge = (step->gap_bridge != 0U) &&
+                                      (tr->last_wing_dir == 0) &&
+                                      (abs_last < TRACK_GAP_POS_MAX) &&
+                                      (tr->lost_ms < TRACK_GAP_MAX_MS);
+
+                if (can_gap_bridge || micro_gap) {
                     int32_t fwd = (step_base * 80) / 100;
                     int32_t steer_tiny = clamp_i32((int32_t)tr->last_pos / 60, -45, 45);
                     out->left  = (int16_t)clamp_i32(fwd + steer_tiny, -step_base, step_base);
@@ -924,10 +1021,10 @@ void TrackRunner_Step(TrackRunner_t *tr,
                     tr->last_cp = step->cp;
                 }
 
-                bool is_left  = (feat.left_half >= 4U && feat.left_wing >= 1U && feat.right_outer == 0U);
-                bool is_right = (feat.right_half >= 4U && feat.right_wing >= 1U && feat.left_outer == 0U);
-                bool is_t     = ((feat.left_outer >= 2U && feat.right_outer >= 2U) ||
-                                 (feat.cnt >= 7U && feat.left_half >= 3U && feat.right_half >= 3U));
+                bool is_left  = false;
+                bool is_right = false;
+                bool is_t     = false;
+                classify_junction(&feat, &is_left, &is_right, &is_t);
                 if (feat.cnt >= 1U && feat.cnt <= 4U && feat.cluster_cnt == 1U &&
                     !is_t && !is_left && !is_right) {
                     tr->clean_dist_cm += d_cm;

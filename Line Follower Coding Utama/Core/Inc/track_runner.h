@@ -15,17 +15,20 @@
 /* Konstanta tuning utama (mudah disesuaikan saat uji lintasan) */
 #define TRACK_LINE_TH           380U     /* ambang norm (0..1000) deteksi garis  */
 #define TRACK_VDIST_PER_CM      7500.0f  /* skala (fwd_pwm * dt_ms) per cm (L298N drop comp.) */
-#define TRACK_TRIG_DEBOUNCE_MS  10.0f    /* filter glitch percabangan / T        */
-#define TRACK_INV_DEBOUNCE_MS   14.0f    /* filter glitch masuk/keluar invert    */
+#define TRACK_TRIG_DEBOUNCE_MS  8.0f     /* filter glitch percabangan / T        */
+#define TRACK_INV_DEBOUNCE_MS   10.0f    /* filter glitch masuk/keluar invert    */
 #define TRACK_EDGE_DEBOUNCE_MS  22.0f    /* filter glitch masuk/keluar tepi Rusa */
+#define TRACK_TRIG_CLEAR_MS     8.0f     /* jeda garis bersih sebelum rearm trigger */
 #define TRACK_GAP_MAX_MS        280.0f   /* batas waktu jembatani gap putih      */
 #define TRACK_MICRO_GAP_MS      90.0f    /* jembatani strip cyan CP / celah singkat saat lurus */
 #define TRACK_LOST_STOP_MS      700.0f   /* safety stop jika benar-benar hilang  */
 #define TRACK_REACQUIRE_MS      25.0f    /* garis harus stabil >=25 ms sebelum reset lost_ms */
 #define TRACK_MAX_SPIN_BURST_MS 1800.0f  /* watchdog kumulatif anti-putar-terus  */
 #define TRACK_MAX_REV_PWM       280      /* batas mundur roda dalam saat belok (L298N) */
+#define TRACK_REV_MIN_PWM       185      /* batas bawah PWM mundur roda dalam Zone 4 */
+#define TRACK_OUTER_SHARP_MIN   230      /* batas bawah PWM roda luar Zone 4 tajam */
 #define TRACK_SPIN_MAX_PWM      340      /* batas PWM maksimal saat spin tempat (L298N) */
-#define TRACK_GAP_POS_MAX       2800     /* |last_pos| < 2800 -> bridge gap      */
+#define TRACK_GAP_POS_MAX       2000     /* |last_pos| < 2000 -> bridge gap      */
 #define TRACK_TURN_MIN_MS       90.0f    /* durasi putar minimum ACT_TURN_*      */
 #define TRACK_TURN_TIMEOUT_MS   900.0f   /* timeout failsafe ACT_TURN_*          */
 #define TRACK_UTURN_MIN_MS      260.0f   /* durasi putar minimum ACT_UTURN_*     */
@@ -63,6 +66,8 @@ typedef struct {
     float              step_dist_cm;
     float              clean_dist_cm;
     float              trig_hold_ms;
+    uint8_t            trig_armed;
+    float              trig_clear_ms;
     float              lost_ms;
     float              vis_hold_ms;
     float              spin_burst_ms;

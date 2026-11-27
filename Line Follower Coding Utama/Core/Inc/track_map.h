@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 /* ============================================================
- * track_map.h — Peta rute eksplisit 60-langkah Arena TED 2026
+ * track_map.h — Peta rute eksplisit 58-langkah Arena TED 2026
  *               (Arena Kiri / Merah & Arena Kanan / Kuning)
  * ============================================================ */
 

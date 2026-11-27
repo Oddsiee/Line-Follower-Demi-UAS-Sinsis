@@ -24,7 +24,7 @@
  * ============================================================ */
 
 #define MOTOR_PWM_FREQ_DEFAULT 1000U /* frekuensi optimal switching BJT L298N */
-#define MOTOR_REV_DEADTIME_MS  25U   /* jeda coast otomatis saat balik arah (+) <-> (-) */
+#define MOTOR_REV_DEADTIME_MS  12U   /* jeda coast otomatis saat balik arah (+) <-> (-) */
 #define MOTOR_SLEW_PER_MS      10    /* batas laju naik PWM (/ms) cegah lonjakan >2A L298N */
 
 void     Motor_Init(void);
