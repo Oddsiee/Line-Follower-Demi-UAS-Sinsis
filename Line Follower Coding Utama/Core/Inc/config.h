@@ -74,10 +74,20 @@
 #define SENSOR_ON_LINE_MIN    300
 #define SENSOR_CALIB_MIN_SPAN 300U          /* ambang kontras kalibrasi baik */
 
-/* ---- Default parameter kecepatan ---- */
+/* ---- Default parameter kecepatan & tuning ---- */
 #define DEFAULT_BASE_SPEED    425           /* kompensasi drop ~2.5V L298N */
 #define DEFAULT_MAX_SPEED     700
 #define DEFAULT_TURN_SLOW     65U           /* pengurangan kecepatan di belokan (%) */
+#define DEFAULT_LINE_TH       380U          /* ambang norm deteksi garis (0..1000) */
+#define DEFAULT_SPIN_SPEED    260U          /* PWM spin belok persimpangan/hilang */
+#define DEFAULT_REV_PWM       250U          /* batas mundur roda dalam Zone 4 */
+#define DEFAULT_DIST_SCALE    100U          /* skala kalibrasi jarak virtual (%) */
+#define DEFAULT_MOTOR_TRIM    0             /* trim kiri/kanan (-60..+60) */
+#define DEFAULT_PUSH_SCALE    100U          /* skala durasi dorong sebelum belok (%) */
+#define DEFAULT_TURN_MIN_MS   90U           /* durasi putar minimum ACT_TURN_* (ms) */
+#define DEFAULT_TRIG_DEB_MS   8U            /* debounce deteksi persimpangan (ms) */
+#define DEFAULT_INV_DEB_MS    4U            /* debounce masuk/keluar invert (ms) */
+#define DEFAULT_LOST_STOP_MS  700U          /* timeout garis hilang -> stop (ms) */
 
 /* ---- Motor (L298N, TIM1) ---- */
 #define MOTOR_CMD_MAX       1000            /* rentang -1000..+1000 */
@@ -86,6 +96,7 @@
 /* ---- Penyimpanan Flash (STM32F411CEU6: 512 KB, Sektor 7 = 128 KB) ---- */
 #define FLASH_PARAMS_SECTOR FLASH_SECTOR_7
 #define FLASH_PARAMS_ADDR   0x08060000UL
-#define PARAMS_MAGIC        0x4C465432UL    /* "LFT2" */
+#define PARAMS_MAGIC_V2     0x4C465432UL    /* "LFT2" (migrasi otomatis) */
+#define PARAMS_MAGIC        0x4C465433UL    /* "LFT3" */
 
 #endif /* CONFIG_H */

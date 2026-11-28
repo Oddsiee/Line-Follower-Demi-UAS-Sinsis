@@ -24,7 +24,7 @@
 #define OLED_LIVE_MS          80U
 #define MENU_ITEM_COUNT       10U
 #define MENU_VISIBLE_ROWS      4U
-#define SPEED_MENU_ITEMS       4U
+#define SPEED_MENU_ITEMS      15U
 #define SENSOR_TEST_PAGES      4U
 #define CALIB_VIEW_PAGES       5U
 #define OLED_TEST_PAGES        5U
@@ -160,7 +160,11 @@ static uint32_t   s_auto_step_t0   = 0U;
 /* State Ikut Garis Hitam (5-Zona Follow) */
 static SimpleFollow_Ctrl_t s_follow_ctrl;
 static SimpleFollow_Out_t  s_follow_out;
-static uint32_t            s_follow_last_cyc   = 0U;
+static uint32_t            s_follow_last_cyc     = 0U;
+static uint8_t             s_follow_inv          = 0U;
+static float               s_follow_inv_ms       = 0.0f;
+static uint8_t             s_follow_inv_guard    = 0U;
+static float               s_follow_inv_guard_ms = 0.0f;
 
 /* State Navigasi Lintasan TED 2026 (Arena Kiri & Kanan) */
 static TrackRunner_t       s_track_runner;
@@ -174,6 +178,11 @@ static uint8_t             s_track_retry_ready = 0U;
 static uint8_t             s_track_ignore_rel  = 0U;
 static uint16_t            s_track_last_step   = 0U;
 static TrackRunState_t     s_track_stop_reason = TRACK_ST_IDLE;
+static uint8_t             s_track_last_inv    = 0U;
+static uint16_t            s_track_last_dist   = 0U;
+static int16_t             s_track_last_pos    = 0;
+static uint8_t             s_track_last_guard  = 0U;
+static const char         *s_track_last_label  = "";
 static uint8_t             s_track_show_report = 0U;
 static uint32_t            s_track_last_cyc    = 0U;
 
@@ -282,6 +291,11 @@ static void track_reset_match(void)
     s_track_show_report = 0U;
     s_track_stop_reason = TRACK_ST_IDLE;
     s_track_last_step   = 0U;
+    s_track_last_inv    = 0U;
+    s_track_last_dist   = 0U;
+    s_track_last_pos    = 0;
+    s_track_last_guard  = 0U;
+    s_track_last_label  = "";
     Params_SetStartCp(&s_params, (uint8_t)s_track_cp);
     TrackRunner_Prepare(&s_track_runner, &s_params, s_track_arena, s_track_cp);
     s_track_out.state         = TRACK_ST_IDLE;
@@ -291,6 +305,8 @@ static void track_reset_match(void)
     s_track_out.active_invert = 0U;
     s_track_out.pos           = 0;
     s_track_out.elapsed_ms    = 0U;
+    s_track_out.step_dist_cm  = 0U;
+    s_track_out.inv_guard     = 0U;
     track_sync_preview_meta();
     s_oled_dirty = 1U;
 }
@@ -300,6 +316,11 @@ static void track_enter_retry_standby(TrackRunState_t reason)
     s_track_race_ms    += s_track_out.elapsed_ms;
     s_track_last_step   = s_track_out.step_idx;
     s_track_stop_reason = reason;
+    s_track_last_inv    = s_track_out.active_invert;
+    s_track_last_dist   = s_track_out.step_dist_cm;
+    s_track_last_pos    = s_track_out.pos;
+    s_track_last_guard  = s_track_out.inv_guard;
+    s_track_last_label  = (s_track_out.step_label != NULL) ? s_track_out.step_label : "";
 
     if ((uint8_t)s_track_out.last_cp > (uint8_t)s_track_max_cp) {
         s_track_max_cp = s_track_out.last_cp;
@@ -444,37 +465,283 @@ static void motor_auto_l298n_tick(uint32_t now)
     motor_apply_current();
 }
 
+static int32_t clamp_i32_app(int32_t v, int32_t lo, int32_t hi)
+{
+    if (v < lo) { return lo; }
+    if (v > hi) { return hi; }
+    return v;
+}
+
 static void speed_adjust_param(uint8_t idx, int8_t dir, bool fast)
 {
-    int32_t mult = fast ? 5 : 1;
     switch (idx) {
     case 0U: {
-        int32_t spd = (int32_t)s_params.base_speed + ((int32_t)dir * SIMPLE_SPEED_STEP * mult);
-        if (spd < SIMPLE_MIN_SPEED) { spd = SIMPLE_MIN_SPEED; }
-        if (spd > SIMPLE_MAX_SPEED) { spd = SIMPLE_MAX_SPEED; }
+        ParamsProfile_t cur = Params_GetProfile(&s_params);
+        ParamsProfile_t next_p;
+        if (cur >= PARAMS_PROFILE_CUSTOM) {
+            next_p = (dir > 0) ? PARAMS_PROFILE_NORMAL : PARAMS_PROFILE_SAFE;
+        } else {
+            int32_t v = ((int32_t)cur + (int32_t)dir + 3) % 3;
+            next_p = (ParamsProfile_t)v;
+        }
+        Params_ApplyProfile(&s_params, next_p);
+        break;
+    }
+    case 1U: {
+        int32_t mult = fast ? 5 : 1;
+        int32_t spd = clamp_i32_app((int32_t)s_params.base_speed + ((int32_t)dir * SIMPLE_SPEED_STEP * mult),
+                                    SIMPLE_MIN_SPEED, SIMPLE_MAX_SPEED);
         s_params.base_speed = (int16_t)spd;
         if (s_params.max_speed < s_params.base_speed) {
             s_params.max_speed = s_params.base_speed;
         }
-        break;
-    }
-    case 1U: {
-        int32_t lo  = (s_params.base_speed > 200) ? (int32_t)s_params.base_speed : 200;
-        int32_t spd = (int32_t)s_params.max_speed + ((int32_t)dir * SIMPLE_SPEED_STEP * mult);
-        if (spd < lo)            { spd = lo;            }
-        if (spd > MOTOR_CMD_MAX) { spd = MOTOR_CMD_MAX; }
-        s_params.max_speed = (int16_t)spd;
+        Params_MarkCustom(&s_params);
         break;
     }
     case 2U: {
-        int32_t pct = (int32_t)Params_GetTurnSlow(&s_params) + ((int32_t)dir * 5 * mult);
-        if (pct < 0)  { pct = 0;  }
-        if (pct > 85) { pct = 85; }
+        int32_t mult = fast ? 5 : 1;
+        int32_t lo  = (s_params.base_speed > 200) ? (int32_t)s_params.base_speed : 200;
+        int32_t spd = clamp_i32_app((int32_t)s_params.max_speed + ((int32_t)dir * SIMPLE_SPEED_STEP * mult),
+                                    lo, MOTOR_CMD_MAX);
+        s_params.max_speed = (int16_t)spd;
+        Params_MarkCustom(&s_params);
+        break;
+    }
+    case 3U: {
+        int32_t mult = fast ? 3 : 1;
+        int32_t pct = clamp_i32_app((int32_t)Params_GetTurnSlow(&s_params) + ((int32_t)dir * 5 * mult), 0, 85);
         Params_SetTurnSlow(&s_params, (uint8_t)pct);
+        Params_MarkCustom(&s_params);
+        break;
+    }
+    case 4U: {
+        int32_t mult = fast ? 3 : 1;
+        int32_t spd = clamp_i32_app((int32_t)Params_GetSpinSpeed(&s_params) + ((int32_t)dir * 15 * mult), 200, 500);
+        Params_SetSpinSpeed(&s_params, (uint16_t)spd);
+        Params_MarkCustom(&s_params);
+        break;
+    }
+    case 5U: {
+        int32_t mult = fast ? 3 : 1;
+        int32_t pwm = clamp_i32_app((int32_t)Params_GetRevPwm(&s_params) + ((int32_t)dir * 15 * mult), 120, 420);
+        Params_SetRevPwm(&s_params, (uint16_t)pwm);
+        Params_MarkCustom(&s_params);
+        break;
+    }
+    case 6U: {
+        int32_t mult = fast ? 3 : 1;
+        int32_t trim = clamp_i32_app((int32_t)Params_GetMotorTrim(&s_params) + ((int32_t)dir * 5 * mult), -60, 60);
+        Params_SetMotorTrim(&s_params, (int8_t)trim);
+        break;
+    }
+    case 7U: {
+        int32_t mult = fast ? 3 : 1;
+        int32_t th = clamp_i32_app((int32_t)Params_GetLineTh(&s_params) + ((int32_t)dir * 20 * mult), 200, 650);
+        Params_SetLineTh(&s_params, (uint16_t)th);
+        break;
+    }
+    case 8U: {
+        int32_t mult = fast ? 3 : 1;
+        int32_t pct = clamp_i32_app((int32_t)Params_GetDistScalePct(&s_params) + ((int32_t)dir * 5 * mult), 60, 150);
+        Params_SetDistScalePct(&s_params, (uint8_t)pct);
+        break;
+    }
+    case 9U: {
+        int32_t mult = fast ? 2 : 1;
+        int32_t pct = clamp_i32_app((int32_t)Params_GetPushScalePct(&s_params) + ((int32_t)dir * 10 * mult), 60, 150);
+        Params_SetPushScalePct(&s_params, (uint8_t)pct);
+        Params_MarkCustom(&s_params);
+        break;
+    }
+    case 10U: {
+        int32_t mult = fast ? 2 : 1;
+        int32_t ms = clamp_i32_app((int32_t)Params_GetTurnMinMs(&s_params) + ((int32_t)dir * 10 * mult), 50, 160);
+        Params_SetTurnMinMs(&s_params, (uint16_t)ms);
+        Params_MarkCustom(&s_params);
+        break;
+    }
+    case 11U: {
+        int32_t mult = fast ? 2 : 1;
+        int32_t ms = clamp_i32_app((int32_t)Params_GetTrigDebMs(&s_params) + ((int32_t)dir * 2 * mult), 4, 24);
+        Params_SetTrigDebMs(&s_params, (uint8_t)ms);
+        break;
+    }
+    case 12U: {
+        int32_t mult = fast ? 2 : 1;
+        int32_t ms = clamp_i32_app((int32_t)Params_GetInvDebMs(&s_params) + ((int32_t)dir * 2 * mult), 2, 24);
+        Params_SetInvDebMs(&s_params, (uint8_t)ms);
+        break;
+    }
+    case 13U: {
+        int32_t mult = fast ? 2 : 1;
+        int32_t ms = clamp_i32_app((int32_t)Params_GetLostStopMs(&s_params) + ((int32_t)dir * 100 * mult), 300, 1500);
+        Params_SetLostStopMs(&s_params, (uint16_t)ms);
         break;
     }
     default:
         break;
+    }
+}
+
+static void follow_auto_invert_norm(const uint16_t raw_blk[SENSOR_COUNT],
+                                    uint16_t line_th,
+                                    float dt_ms,
+                                    uint16_t out_norm[SENSOR_COUNT])
+{
+    uint16_t f_min = (uint16_t)SENSOR_NORM_MAX;
+    uint16_t f_max = 0U;
+    for (int i = 4; i <= 11; i++) {
+        if (raw_blk[i] < f_min) { f_min = raw_blk[i]; }
+        if (raw_blk[i] > f_max) { f_max = raw_blk[i]; }
+    }
+
+    uint8_t adapt_blk = 0U, adapt_wht = 0U, edge_l = 0U, edge_r = 0U;
+    uint8_t w_clust = 0U, b_clust = 0U;
+    uint8_t raw_front_blk = 0U, lw_blk = 0U, rw_blk = 0U;
+    for (int i = 0; i < SENSOR_COUNT; i++) {
+        if (raw_blk[i] >= line_th) {
+            if (i <= 3)               { lw_blk++; }
+            else if (i <= 11)         { raw_front_blk++; }
+            else                      { rw_blk++; }
+        }
+    }
+    if ((f_max > f_min) && ((uint16_t)(f_max - f_min) >= 220U) && (f_max >= line_th)) {
+        uint16_t f_mid = (uint16_t)(((uint32_t)f_min + (uint32_t)f_max) / 2U);
+        bool in_w = false, in_b = false;
+        for (int i = 4; i <= 11; i++) {
+            if (raw_blk[i] >= f_mid) {
+                adapt_blk++;
+                if (!in_b) { in_b = true; b_clust++; }
+                in_w = false;
+            } else {
+                adapt_wht++;
+                if (!in_w) { in_w = true; w_clust++; }
+                in_b = false;
+            }
+        }
+        edge_l = (raw_blk[4]  >= f_mid) ? 1U : 0U;
+        edge_r = (raw_blk[11] >= f_mid) ? 1U : 0U;
+    }
+
+    float dt = (dt_ms < 0.5f) ? 0.5f : ((dt_ms > 50.0f) ? 50.0f : dt_ms);
+    float inv_deb = (float)Params_GetInvDebMs(&s_params);
+    if (s_follow_inv == 0U) {
+        bool front_enter    = (adapt_blk >= 5U && adapt_wht >= 1U && adapt_wht <= 3U &&
+                               edge_l == 1U && edge_r == 1U && w_clust == 1U);
+        bool shoulder_enter = ((raw_front_blk >= 5U || adapt_blk >= 5U) &&
+                               lw_blk >= 1U && rw_blk >= 1U);
+        bool enter_cond     = (front_enter || shoulder_enter);
+        if (enter_cond) {
+            s_follow_inv_ms += dt;
+            if (s_follow_inv_ms >= inv_deb) {
+                s_follow_inv          = 1U;
+                s_follow_inv_ms       = 0.0f;
+                s_follow_inv_guard    = 1U;
+                s_follow_inv_guard_ms = 0.0f;
+            }
+        } else {
+            s_follow_inv_ms = 0.0f;
+        }
+    } else {
+        bool exit_cond = (adapt_wht >= 5U && adapt_blk >= 1U && adapt_blk <= 3U &&
+                          edge_l == 0U && edge_r == 0U && b_clust == 1U);
+        if (exit_cond) {
+            s_follow_inv_ms += dt;
+            if (s_follow_inv_ms >= inv_deb) {
+                s_follow_inv          = 0U;
+                s_follow_inv_ms       = 0.0f;
+                s_follow_inv_guard    = 0U;
+                s_follow_inv_guard_ms = 0.0f;
+            }
+        } else {
+            s_follow_inv_ms = 0.0f;
+        }
+    }
+
+    if (s_follow_inv == 0U) {
+        for (int i = 0; i < SENSOR_COUNT; i++) {
+            out_norm[i] = raw_blk[i];
+        }
+        return;
+    }
+
+    if (s_follow_inv_guard != 0U) {
+        s_follow_inv_guard_ms += dt;
+        if ((lw_blk >= 4U && rw_blk >= 4U) || (s_follow_inv_guard_ms >= 250.0f)) {
+            s_follow_inv_guard = 0U;
+        }
+    }
+
+    uint16_t inv_raw[SENSOR_COUNT];
+    uint16_t front_sorted[8];
+    for (int i = 0; i < SENSOR_COUNT; i++) {
+        inv_raw[i] = (uint16_t)((uint16_t)SENSOR_NORM_MAX - raw_blk[i]);
+    }
+    for (int i = 0; i < 8; i++) {
+        front_sorted[i] = inv_raw[4 + i];
+    }
+    for (int i = 1; i < 8; i++) {
+        uint16_t key = front_sorted[i];
+        int j = i - 1;
+        while (j >= 0 && front_sorted[j] > key) {
+            front_sorted[j + 1] = front_sorted[j];
+            j--;
+        }
+        front_sorted[j + 1] = key;
+    }
+
+    uint16_t bg_floor = front_sorted[3];
+    uint16_t pk_max = 0U;
+    int pk_lo = (s_follow_inv_guard != 0U) ? 4 : 0;
+    int pk_hi = (s_follow_inv_guard != 0U) ? 11 : (SENSOR_COUNT - 1);
+    for (int i = pk_lo; i <= pk_hi; i++) {
+        if (inv_raw[i] > pk_max) {
+            pk_max = inv_raw[i];
+        }
+    }
+
+    uint16_t span = (pk_max > bg_floor) ? (uint16_t)(pk_max - bg_floor) : 0U;
+    if ((span >= 300U) && (pk_max >= 550U) && (bg_floor < 550U)) {
+        for (int i = 0; i < SENSOR_COUNT; i++) {
+            if (inv_raw[i] <= bg_floor) {
+                out_norm[i] = 0U;
+            } else if (inv_raw[i] >= pk_max) {
+                out_norm[i] = (uint16_t)SENSOR_NORM_MAX;
+            } else {
+                out_norm[i] = (uint16_t)(((uint32_t)(inv_raw[i] - bg_floor) * (uint32_t)SENSOR_NORM_MAX) / (uint32_t)span);
+            }
+        }
+    } else if (pk_max < 620U) {
+        for (int i = 0; i < SENSOR_COUNT; i++) {
+            out_norm[i] = 0U;
+        }
+    } else {
+        for (int i = 0; i < SENSOR_COUNT; i++) {
+            out_norm[i] = inv_raw[i];
+        }
+    }
+
+    if (s_follow_inv_guard != 0U) {
+        for (int i = 0; i <= 3; i++) {
+            out_norm[i] = 0U;
+        }
+        for (int i = 12; i <= 15; i++) {
+            out_norm[i] = 0U;
+        }
+    } else if ((raw_blk[4] >= line_th) && (raw_blk[11] >= line_th)) {
+        bool lw_white = true, rw_white = true;
+        for (int i = 0; i <= 3; i++) {
+            if (raw_blk[i] >= line_th) { lw_white = false; }
+        }
+        for (int i = 12; i <= 15; i++) {
+            if (raw_blk[i] >= line_th) { rw_white = false; }
+        }
+        if (lw_white) {
+            for (int i = 0; i <= 3; i++) { out_norm[i] = 0U; }
+        }
+        if (rw_white) {
+            for (int i = 12; i <= 15; i++) { out_norm[i] = 0U; }
+        }
     }
 }
 
@@ -527,9 +794,16 @@ static void enter_mode(TestMode_t m)
         s_follow_out.left_cnt   = 0U;
         s_follow_out.right_cnt  = 0U;
         s_follow_out.curve_flag = 0U;
+        s_follow_inv            = 0U;
+        s_follow_inv_ms         = 0.0f;
+        s_follow_inv_guard      = 0U;
+        s_follow_inv_guard_ms   = 0.0f;
         s_follow_last_cyc       = DWT->CYCCNT;
     } else if (m == MODE_SPEED_SETUP) {
         s_spd_edit = 0U;
+        if (s_spd_idx >= SPEED_MENU_ITEMS) {
+            s_spd_idx = 0U;
+        }
     } else if (m == MODE_SENSOR_TEST) {
         s_sens_page = 0U;
         s_sens_hold = 0U;
@@ -586,7 +860,7 @@ static void render_menu(void)
         "1.Arena KIRI(Merah)",
         "2.Arena KANAN(Knng)",
         "3.Ikut Garis (Zona)",
-        "4.Setting Kecepatan",
+        "4.Setting Robot",
         "5.Test Sensor 16CH",
         "6.Kalibrasi Sensor",
         "7.Test Motor Preset",
@@ -690,14 +964,19 @@ static void render_track_run(void)
         }
         SH1106_DrawLine(64, 9, 64, 11, true);
 
-        snprintf(buf, sizeof(buf), "Stp:%2u/%2u [%s]",
+        uint16_t disp_dist = (s_track_last_dist > 99U) ? 99U : s_track_last_dist;
+        snprintf(buf, sizeof(buf), "S%02u/%02u %s %s d%02ug%u",
                  (unsigned)(s_track_last_step + 1U),
                  (unsigned)s_track_out.step_count,
-                 (s_track_stop_reason == TRACK_ST_LOST_STOP) ? "LOST" : "STOP");
+                 (s_track_stop_reason == TRACK_ST_LOST_STOP) ? "LST" : "STP",
+                 (s_track_last_inv != 0U) ? "INV" : "NRM",
+                 (unsigned)disp_dist,
+                 (unsigned)(s_track_last_guard ? 1U : 0U));
         SH1106_DrawString(0, 29, buf);
 
-        snprintf(buf, sizeof(buf), "Tgt:%-17s",
-                 (s_track_out.step_label != NULL) ? s_track_out.step_label : "");
+        snprintf(buf, sizeof(buf), "%-13.13s %+6d",
+                 (s_track_last_label != NULL && s_track_last_label[0] != '\0') ? s_track_last_label : "",
+                 (int)s_track_last_pos);
         SH1106_DrawString(0, 41, buf);
 
         SH1106_DrawString(0, 55, "OK:GO! U/D:CP Hld:Rst");
@@ -740,7 +1019,8 @@ static void render_simple_follow(void)
     char buf[32];
     SH1106_Clear();
 
-    snprintf(buf, sizeof(buf), "ZONA HTM S:%3d %s",
+    snprintf(buf, sizeof(buf), "ZONA %s S:%3d %s",
+             (s_follow_inv != 0U) ? "PTH" : "HTM",
              (int)s_params.base_speed, s_motor_armed ? "[RUN!]" : "[STOP]");
     SH1106_DrawString(0, 0, buf);
 
@@ -793,7 +1073,13 @@ static void render_speed_setup(void)
     }
 
     SH1106_Clear();
-    SH1106_DrawString(0, 0, s_spd_edit ? "== EDIT NILAI ==" : "== SETTING SPEED ==");
+    if (s_spd_edit) {
+        SH1106_DrawString(0, 0, "== EDIT NILAI ==");
+    } else {
+        snprintf(buf, sizeof(buf), "SETTING ROBOT %2u/%2u",
+                 (unsigned)(s_spd_idx + 1U), (unsigned)SPEED_MENU_ITEMS);
+        SH1106_DrawString(0, 0, buf);
+    }
 
     for (uint8_t row = 0U; row < MENU_VISIBLE_ROWS; row++) {
         uint8_t idx = (uint8_t)(s_spd_top + row);
@@ -803,16 +1089,60 @@ static void render_speed_setup(void)
         char cur = (idx == s_spd_idx) ? (s_spd_edit ? '*' : '>') : ' ';
         switch (idx) {
         case 0U:
-            snprintf(buf, sizeof(buf), "%cBaseSpd : %4d", cur, (int)s_params.base_speed);
+            snprintf(buf, sizeof(buf), "%cProfil  : %-6s",
+                     cur, Params_ProfileName(Params_GetProfile(&s_params)));
             break;
         case 1U:
-            snprintf(buf, sizeof(buf), "%cMaxSpd  : %4d", cur, (int)s_params.max_speed);
+            snprintf(buf, sizeof(buf), "%cBaseSpd : %4d", cur, (int)s_params.base_speed);
             break;
         case 2U:
-            snprintf(buf, sizeof(buf), "%cRemBelok: %2u%%",
-                     cur, (unsigned)Params_GetTurnSlow(&s_params));
+            snprintf(buf, sizeof(buf), "%cMaxSpd  : %4d", cur, (int)s_params.max_speed);
             break;
         case 3U:
+            snprintf(buf, sizeof(buf), "%cRemBelok: %3u%%",
+                     cur, (unsigned)Params_GetTurnSlow(&s_params));
+            break;
+        case 4U:
+            snprintf(buf, sizeof(buf), "%cSpinSpd : %4u",
+                     cur, (unsigned)Params_GetSpinSpeed(&s_params));
+            break;
+        case 5U:
+            snprintf(buf, sizeof(buf), "%cRevPwm  : %4u",
+                     cur, (unsigned)Params_GetRevPwm(&s_params));
+            break;
+        case 6U:
+            snprintf(buf, sizeof(buf), "%cMotTrim : %+4d",
+                     cur, (int)Params_GetMotorTrim(&s_params));
+            break;
+        case 7U:
+            snprintf(buf, sizeof(buf), "%cLineTh  : %4u",
+                     cur, (unsigned)Params_GetLineTh(&s_params));
+            break;
+        case 8U:
+            snprintf(buf, sizeof(buf), "%cDistCal : %3u%%",
+                     cur, (unsigned)Params_GetDistScalePct(&s_params));
+            break;
+        case 9U:
+            snprintf(buf, sizeof(buf), "%cPushPct : %3u%%",
+                     cur, (unsigned)Params_GetPushScalePct(&s_params));
+            break;
+        case 10U:
+            snprintf(buf, sizeof(buf), "%cTurnMin : %3ums",
+                     cur, (unsigned)Params_GetTurnMinMs(&s_params));
+            break;
+        case 11U:
+            snprintf(buf, sizeof(buf), "%cTrigDeb : %3ums",
+                     cur, (unsigned)Params_GetTrigDebMs(&s_params));
+            break;
+        case 12U:
+            snprintf(buf, sizeof(buf), "%cInvDeb  : %3ums",
+                     cur, (unsigned)Params_GetInvDebMs(&s_params));
+            break;
+        case 13U:
+            snprintf(buf, sizeof(buf), "%cLostMs  :%4ums",
+                     cur, (unsigned)Params_GetLostStopMs(&s_params));
+            break;
+        case 14U:
         default:
             snprintf(buf, sizeof(buf), "%c[SIMPAN KE FLASH]", cur);
             break;
@@ -1307,6 +1637,7 @@ static void handle_input(void)
                 if (s_params.max_speed < s_params.base_speed) {
                     s_params.max_speed = s_params.base_speed;
                 }
+                Params_MarkCustom(&s_params);
                 if (s_motor_armed) {
                     s_oled_dirty = 0U;
                 }
@@ -1316,6 +1647,7 @@ static void handle_input(void)
                 } else {
                     s_params.base_speed = SIMPLE_MIN_SPEED;
                 }
+                Params_MarkCustom(&s_params);
                 if (s_motor_armed) {
                     s_oled_dirty = 0U;
                 }
@@ -1355,14 +1687,21 @@ static void handle_input(void)
                     s_spd_idx = (s_spd_idx == 0U)
                               ? (SPEED_MENU_ITEMS - 1U)
                               : (uint8_t)(s_spd_idx - 1U);
+                } else if (lpress == BTN_UP) {
+                    s_spd_idx = (s_spd_idx >= MENU_VISIBLE_ROWS)
+                              ? (uint8_t)(s_spd_idx - MENU_VISIBLE_ROWS)
+                              : 0U;
                 } else if (press == BTN_DOWN) {
                     s_spd_idx = (uint8_t)((s_spd_idx + 1U) % SPEED_MENU_ITEMS);
+                } else if (lpress == BTN_DOWN) {
+                    uint8_t next_idx = (uint8_t)(s_spd_idx + MENU_VISIBLE_ROWS);
+                    s_spd_idx = (next_idx < SPEED_MENU_ITEMS) ? next_idx : (uint8_t)(SPEED_MENU_ITEMS - 1U);
                 } else if (press == BTN_OK) {
                     if (s_spd_idx == (SPEED_MENU_ITEMS - 1U)) {
                         show_flash_message("MENYIMPAN FLASH...", "Sektor 7 (128KB)", 0U);
                         if (Storage_Save(&s_params)) {
                             s_flash_loaded = 1U;
-                            show_flash_message("SPEED TERSIMPAN!", "Tersimpan di Flash", 800U);
+                            show_flash_message("SETTING TERSIMPAN!", "Tersimpan di Flash", 800U);
                         } else {
                             show_flash_message("GAGAL SIMPAN!", "Aktif di RAM saja", 800U);
                         }
@@ -1372,7 +1711,7 @@ static void handle_input(void)
                     }
                 } else if (lpress == BTN_OK) {
                     Params_ResetSpeedDefaults(&s_params);
-                    show_flash_message("SPEED RESET DEFAULT", "Tekan Simpan u/Flash", 800U);
+                    show_flash_message("SETTING DEFAULT", "Tekan Simpan u/Flash", 800U);
                     Buttons_Drain();
                 } else if (press == BTN_BACK || lpress == BTN_BACK) {
                     enter_mode(MODE_MENU);
@@ -1693,6 +2032,7 @@ void App_Update(void)
         }
     } else if (s_mode == MODE_SIMPLE_FOLLOW) {
         uint16_t raw[SENSOR_COUNT];
+        uint16_t raw_blk[SENSOR_COUNT];
         uint16_t norm[SENSOR_COUNT];
         Params_t p_black = s_params;
         p_black.invert = 0U;
@@ -1707,7 +2047,8 @@ void App_Update(void)
         float dt_ms = (float)(cyc - s_follow_last_cyc) / ((float)mhz * 1000.0f);
         s_follow_last_cyc = cyc;
 
-        Calib_Normalize(&p_black, raw, norm);
+        Calib_Normalize(&p_black, raw, raw_blk);
+        follow_auto_invert_norm(raw_blk, Params_GetLineTh(&s_params), dt_ms, norm);
         SimpleFollow_Step(&s_follow_ctrl, &s_params, norm, dt_ms,
                           (s_motor_armed != 0U), &s_follow_out);
 

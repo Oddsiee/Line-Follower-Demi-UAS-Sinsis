@@ -51,6 +51,7 @@ void SimpleFollow_Step(SimpleFollow_Ctrl_t *ctrl,
 
     int32_t base_spd = clamp_i32((int32_t)params->base_speed, 0, MOTOR_CMD_MAX);
     int32_t max_spd  = clamp_i32((int32_t)params->max_speed, base_spd, MOTOR_CMD_MAX);
+    uint16_t line_th = Params_GetLineTh(params);
 
     int32_t sum_w     = 0;
     int32_t sum_iw    = 0;
@@ -58,7 +59,7 @@ void SimpleFollow_Step(SimpleFollow_Ctrl_t *ctrl,
 
     for (int i = 0; i < SENSOR_COUNT; i++) {
         uint16_t val = norm[i];
-        if (val >= (uint16_t)SIMPLE_BLACK_TH) {
+        if (val >= line_th) {
             if (i < (SENSOR_COUNT / 2)) {
                 out->left_cnt++;
             } else {
@@ -93,7 +94,8 @@ void SimpleFollow_Step(SimpleFollow_Ctrl_t *ctrl,
 
     int32_t turn_outer = clamp_i32(base_spd - (((base_spd - turn_floor) * 35) / 100),
                                    SIMPLE_MIN_SPEED, max_spd);
-    int32_t rev_lim    = (base_spd > 260) ? 260 : base_spd;
+    int32_t param_rev  = clamp_i32((int32_t)Params_GetRevPwm(params), 100, 450);
+    int32_t rev_lim    = (base_spd > param_rev) ? param_rev : base_spd;
 
     uint8_t zone  = 0U;
     int32_t outer = base_spd;
@@ -149,6 +151,15 @@ void SimpleFollow_Step(SimpleFollow_Ctrl_t *ctrl,
     } else {
         out->state = (pos < 0) ? SF_LEFT : SF_RIGHT;
     }
+
+    int32_t trim = (int32_t)Params_GetMotorTrim(params);
+    if ((trim != 0) && (l > 0) && (r > 0)) {
+        int32_t dl = trim / 2;
+        int32_t dr = trim - dl;
+        l = clamp_i32(l + dl, 0, max_spd);
+        r = clamp_i32(r - dr, 0, max_spd);
+    }
+
     out->left  = (int16_t)l;
     out->right = (int16_t)r;
 }

@@ -5,8 +5,8 @@
  * Rute 58-Langkah Arena KIRI (Merah) — TED 2026 SV UGM
  * ============================================================ */
 static const TrackStep_t ROUTE_LEFT[58] = {
-    /*  0 */ { "START->TED26",   TRACK_CP_START, 0U, 1U, 90U, FM_CENTER,        TRIG_ENTER_INVERT, ACT_NONE,         80U,   0U },
-    /*  1 */ { "TED: Lewat 6",   TRACK_CP_START, 1U, 0U, 75U, FM_BIAS_RIGHT,    TRIG_LEFT,         ACT_STRAIGHT,     15U,  25U },
+    /*  0 */ { "START->TED26",   TRACK_CP_START, 0U, 1U, 75U, FM_CENTER,        TRIG_ENTER_INVERT, ACT_NONE,         25U,   0U },
+    /*  1 */ { "TED: Lewat 6",   TRACK_CP_START, 1U, 0U, 75U, FM_BIAS_RIGHT,    TRIG_LEFT,         ACT_STRAIGHT,     12U,  25U },
     /*  2 */ { "TED: Masuk 2a",  TRACK_CP_START, 1U, 0U, 70U, FM_CENTER,        TRIG_LEFT,         ACT_TURN_LEFT,     0U,  25U },
     /*  3 */ { "TED: Bawah 2a",  TRACK_CP_START, 1U, 0U, 70U, FM_CENTER,        TRIG_T_OR_CROSS,   ACT_TURN_RIGHT,   15U,  25U },
     /*  4 */ { "TED: Putar 0",   TRACK_CP_START, 1U, 0U, 70U, FM_BIAS_LEFT,     TRIG_T_OR_CROSS,   ACT_TURN_LEFT,    15U,  25U },
@@ -31,7 +31,7 @@ static const TrackStep_t ROUTE_LEFT[58] = {
     /* 24 */ { "Res+Cap->Rusa",  TRACK_CP_1,     0U, 1U, 75U, FM_CENTER,        TRIG_SOLID_RIGHT,  ACT_NONE,         60U,   0U },
     /* 25 */ { "Tepi Rusa",      TRACK_CP_1,     0U, 0U, 70U, FM_EDGE_BLACK_R,  TRIG_EDGE_EXIT,    ACT_NONE,         45U,   0U },
     /* 26 */ { "Pulley Atas",    TRACK_CP_1,     0U, 0U, 75U, FM_BIAS_RIGHT,    TRIG_SPLIT,        ACT_KEEP_RIGHT,   35U, 140U },
-    /* 27 */ { "Pulley->Petir",  TRACK_CP_1,     0U, 0U, 75U, FM_BIAS_LEFT,     TRIG_ENTER_INVERT, ACT_NONE,         40U,   0U },
+    /* 27 */ { "Pulley->Petir",  TRACK_CP_1,     0U, 0U, 75U, FM_BIAS_LEFT,     TRIG_ENTER_INVERT, ACT_NONE,         20U,   0U },
     /* 28 */ { "Petir (INV)",    TRACK_CP_1,     1U, 0U, 65U, FM_CENTER,        TRIG_EXIT_INVERT,  ACT_NONE,         30U,   0U },
 
     /* 29 */ { "CP2->Hex->Ob1",  TRACK_CP_2,     0U, 1U, 75U, FM_BIAS_RIGHT,    TRIG_ALL_BLACK,    ACT_NONE,         70U,   0U },
@@ -73,8 +73,8 @@ static const TrackStep_t ROUTE_LEFT[58] = {
  * Rute 58-Langkah Arena KANAN (Kuning) — Cermin Horizontal Exact
  * ============================================================ */
 static const TrackStep_t ROUTE_RIGHT[58] = {
-    /*  0 */ { "START->TED26",   TRACK_CP_START, 0U, 1U, 90U, FM_CENTER,        TRIG_ENTER_INVERT, ACT_NONE,         80U,   0U },
-    /*  1 */ { "TED: Lewat 6",   TRACK_CP_START, 1U, 0U, 75U, FM_BIAS_LEFT,     TRIG_RIGHT,        ACT_STRAIGHT,     15U,  25U },
+    /*  0 */ { "START->TED26",   TRACK_CP_START, 0U, 1U, 75U, FM_CENTER,        TRIG_ENTER_INVERT, ACT_NONE,         25U,   0U },
+    /*  1 */ { "TED: Lewat 6",   TRACK_CP_START, 1U, 0U, 75U, FM_BIAS_LEFT,     TRIG_RIGHT,        ACT_STRAIGHT,     12U,  25U },
     /*  2 */ { "TED: Masuk 2a",  TRACK_CP_START, 1U, 0U, 70U, FM_CENTER,        TRIG_RIGHT,        ACT_TURN_RIGHT,    0U,  25U },
     /*  3 */ { "TED: Bawah 2a",  TRACK_CP_START, 1U, 0U, 70U, FM_CENTER,        TRIG_T_OR_CROSS,   ACT_TURN_LEFT,    15U,  25U },
     /*  4 */ { "TED: Putar 0",   TRACK_CP_START, 1U, 0U, 70U, FM_BIAS_RIGHT,    TRIG_T_OR_CROSS,   ACT_TURN_RIGHT,   15U,  25U },
@@ -99,7 +99,7 @@ static const TrackStep_t ROUTE_RIGHT[58] = {
     /* 24 */ { "Res+Cap->Rusa",  TRACK_CP_1,     0U, 1U, 75U, FM_CENTER,        TRIG_SOLID_LEFT,   ACT_NONE,         60U,   0U },
     /* 25 */ { "Tepi Rusa",      TRACK_CP_1,     0U, 0U, 70U, FM_EDGE_BLACK_L,  TRIG_EDGE_EXIT,    ACT_NONE,         45U,   0U },
     /* 26 */ { "Pulley Atas",    TRACK_CP_1,     0U, 0U, 75U, FM_BIAS_LEFT,     TRIG_SPLIT,        ACT_KEEP_LEFT,    35U, 140U },
-    /* 27 */ { "Pulley->Petir",  TRACK_CP_1,     0U, 0U, 75U, FM_BIAS_RIGHT,    TRIG_ENTER_INVERT, ACT_NONE,         40U,   0U },
+    /* 27 */ { "Pulley->Petir",  TRACK_CP_1,     0U, 0U, 75U, FM_BIAS_RIGHT,    TRIG_ENTER_INVERT, ACT_NONE,         20U,   0U },
     /* 28 */ { "Petir (INV)",    TRACK_CP_1,     1U, 0U, 65U, FM_CENTER,        TRIG_EXIT_INVERT,  ACT_NONE,         30U,   0U },
 
     /* 29 */ { "CP2->Hex->Ob1",  TRACK_CP_2,     0U, 1U, 75U, FM_BIAS_LEFT,     TRIG_ALL_BLACK,    ACT_NONE,         70U,   0U },

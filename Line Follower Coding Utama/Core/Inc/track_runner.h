@@ -68,6 +68,8 @@ typedef struct {
     float              trig_hold_ms;
     uint8_t            trig_armed;
     float              trig_clear_ms;
+    uint8_t            inv_entry_guard;
+    float              inv_guard_clear_ms;
     float              lost_ms;
     float              vis_hold_ms;
     float              spin_burst_ms;
@@ -92,6 +94,8 @@ typedef struct {
     const char        *step_label;
     int16_t            pos;
     uint32_t           elapsed_ms;
+    uint16_t           step_dist_cm;
+    uint8_t            inv_guard;
     uint16_t           line_norm[SENSOR_COUNT];
 } TrackRunner_Out_t;
 
