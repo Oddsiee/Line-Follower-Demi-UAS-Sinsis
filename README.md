@@ -81,6 +81,32 @@ Dari riset komponen sampai robot jadi, inilah prosesnya.
 
 ---
 
+## 🔩 Desain 3D (Model STL)
+
+Seluruh bodi robot dirancang 3D oleh **Dumadio Digdaya** lalu dicetak sebagai komponen-komponen terpisah. GitHub dapat menampilkan file `.stl` secara **interaktif (3D viewer)** — cukup klik tautan di bawah untuk **memutar, menggeser, dan men-zoom** model langsung di browser tanpa aplikasi tambahan.
+
+👉 **[Lihat model 3D robot secara interaktif](3d/line-follower-ted2026.stl)** — *klik, lalu putar model dengan klik-drag.*
+
+### Komponen 3D
+
+| Komponen | File | Jumlah |
+|---|---|---|
+| Base 1 | [base-1.stl](3d/parts/base-1.stl) | 1× |
+| Base 2 | [base-2.stl](3d/parts/base-2.stl) | 1× |
+| Base 3 | [base-3.stl](3d/parts/base-3.stl) | 1× |
+| Body atas (kanan) | [body-atas-kanan.stl](3d/parts/body-atas-kanan.stl) | 1× |
+| Body atas (kiri) | [body-atas-kiri.stl](3d/parts/body-atas-kiri.stl) | 1× |
+| Connector ke chasis | [connector-chassis.stl](3d/parts/connector-chassis.stl) | 2× |
+| Cover baterai | [cover-baterai.stl](3d/parts/cover-baterai.stl) | 1× |
+| Display OLED | [display-oled.stl](3d/parts/display-oled.stl) | 1× |
+| Penyangga OLED | [penyangga-oled.stl](3d/parts/penyangga-oled.stl) | 2× |
+| Tiang oren | [tiang-oren.stl](3d/parts/tiang-oren.stl) | 2× |
+| **Assembly lengkap** | **[line-follower-ted2026.stl](3d/line-follower-ted2026.stl)** | — |
+
+> 💡 **Tips:** file `.stl` di GitHub bisa diputar (klik-drag), digeser (klik-kanan-drag), dan di-zoom (scroll). Batas ukuran berkas yang bisa ditampilkan GitHub adalah **10 MB** (semua model di repo ini jauh di bawahnya).
+
+---
+
 ## 🏆 Hari H Lomba (28 November 2026)
 
 Hari pelaksanaan lomba di Sekolah Vokasi UGM, persiapan *paddock*, *practice run*, dan babak pertandingan.

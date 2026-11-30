@@ -53,6 +53,7 @@ Tools/                       Skrip bantu (plot UART, analisis log)
 Tests/                       Firmware uji per modul (test_oled, test_sensor, test_motor, test_overall) — bukan kode utama robot
 Documentation/               PROJECT.md, Hardware/, TECHNICAL.md, PENGELUARAN.md
 images/                      Foto dokumentasi pembuatan & hari H lomba
+3d/                          Model 3D robot (.stl) & komponen — 3d/parts/ untuk per-part
 ```
 
 ## Aturan Git
