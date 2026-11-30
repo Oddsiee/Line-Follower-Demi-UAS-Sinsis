@@ -33,7 +33,7 @@ Satu modul, satu penanggung jawab. Perubahan pada modul orang lain dilakukan lew
 
 ## 🛠️ Perjalanan Pembuatan Robot
 
-Dari riset komponen sampai robot jadi — inilah prosesnya.
+Dari riset komponen sampai robot jadi, inilah prosesnya.
 
 ### 1. Riset & Desain
 
@@ -83,7 +83,7 @@ Dari riset komponen sampai robot jadi — inilah prosesnya.
 
 ## 🏆 Hari H Lomba (28 November 2026)
 
-Hari pelaksanaan lomba di Sekolah Vokasi UGM — persiapan *paddock*, *practice run*, dan babak pertandingan.
+Hari pelaksanaan lomba di Sekolah Vokasi UGM, persiapan *paddock*, *practice run*, dan babak pertandingan.
 
 <table>
 <tr>
@@ -98,11 +98,11 @@ Hari pelaksanaan lomba di Sekolah Vokasi UGM — persiapan *paddock*, *practice 
 </tr>
 </table>
 
-> 📸 **Galeri lengkap hari H** (49 foto) tersedia di folder Google Drive tim — tautan di bagian [Galeri & Tautan](#-galeri--tautan).
+> 📸 **Galeri lengkap hari H** (49 foto) tersedia di folder Google Drive tim, tautan di bagian [Galeri & Tautan](#-galeri--tautan).
 
 ## 📊 Hasil
 
-Kami **belum berhasil meraih kemenangan** di TED 2026, namun seluruh proses — dari riset, fabrikasi PCB, *troubleshooting* perangkat keras, sampai integrasi firmware — menjadi pengalaman belajar yang sangat berharga bagi tim, khususnya dalam kerja sama tim, manajemen waktu, dan penyelesaian masalah nyata pada sistem *embedded*.
+Kami **belum berhasil meraih kemenangan** di TED 2026, namun seluruh proses, mulai dari riset, fabrikasi PCB, *troubleshooting* perangkat keras, sampai integrasi firmware menjadi pengalaman belajar yang sangat berharga bagi tim, khususnya dalam kerja sama tim, manajemen waktu, dan penyelesaian masalah nyata pada sistem *embedded*.
 
 ---
 
