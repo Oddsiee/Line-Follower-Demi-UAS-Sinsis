@@ -27,8 +27,6 @@ Repository ini adalah **dokumentasi perjalanan tim** kami: mulai dari riset komp
 | **Immanuel Freby** | Desain PCB atas, riset & pengadaan komponen, sebagian proses *soldering* |
 | **Faiz Ramadhan** | Desain PCB bawah, riset & pengadaan komponen, sebagian proses *soldering* |
 
-Satu modul, satu penanggung jawab. Perubahan pada modul orang lain dilakukan lewat diskusi/issue, bukan edit langsung.
-
 ---
 
 ## 🛠️ Perjalanan Pembuatan Robot
