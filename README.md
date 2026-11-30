@@ -89,7 +89,7 @@ Hari pelaksanaan lomba di Sekolah Vokasi UGM — persiapan *paddock*, *practice 
 <tr>
 <td width="33%"><img src="images/harih/harih-06-20261128-085042.jpg" alt="Persiapan hari H" /><br/><sub>Persiapan & setup di lokasi lomba.</sub></td>
 <td width="33%"><img src="images/harih/harih-07-20261128-160151.jpg" alt="Sesi lomba" /><br/><sub>Sesi pertandingan berlangsung.</sub></td>
-<td width="33%"><img src="images/harih/harih-10-20261128-183501.jpg" alt="Suasana lomba" /><br/><sub>Suasana kompetisi.</sub></td>
+<td width="33%"><img src="images/harih/harih-43-Salinan-IMG-2925.jpg" alt="Suasana lomba" /><br/><sub>Suasana kompetisi.</sub></td>
 </tr>
 <tr>
 <td><img src="images/harih/harih-21-IMG-0595.jpg" alt="Arena lomba" /><br/><sub>Arena lintasan.</sub></td>
