@@ -1,93 +1,139 @@
-# Line Follower — TED 2026 (SV UGM)
+# 🏎️ Line Follower Robot — Demi UAS Sinsis · TED 2026
 
-> **ATURAN MUTLAK LOKASI CODING UTAMA:**
-> - **Seluruh codingan utama robot Line Follower HANYA ditulis pada folder [`Line Follower Coding Utama/`](Line%20Follower%20Coding%20Utama/)** karena file `.ioc` utama ([`Line Follower Coding Utama.ioc`](Line%20Follower%20Coding%20Utama/Line%20Follower%20Coding%20Utama.ioc), target MCU **`STM32F401CCU6`**) berada di folder tersebut.
-> - **TIDAK ADA coding untuk robot Line Follower di luar folder `Line Follower Coding Utama/`**.
-> - Folder `Firmware/LF_TED2026/` hanya merupakan arsip/stub awal dan tidak lagi digunakan untuk penulisan kode utama.
+> Robot **line follower** yang dirancang, di-*solder*, di-*etching*, dan diprogram sendiri oleh tim **Demi UAS Sinsis** (S1 Teknik Elektro, Universitas Diponegoro) untuk lomba **National Line Follower Competition — Tech Enthusiast Day (TED) 2026**, Sekolah Vokasi UGM.
 
-Robot line follower tim S1 Teknik Elektro Universitas Diponegoro untuk **Tech Enthusiast Day 2026**, Sekolah Vokasi UGM. Lomba: **28 November 2026**.
+Repository ini adalah **dokumentasi perjalanan tim** kami: mulai dari riset komponen, desain 3D robot & PCB, proses *etching* PCB, *troubleshooting* perangkat keras, hingga hari H lomba.
 
-Project utama ditulis di **STM32CubeIDE** pada folder **`Line Follower Coding Utama/`** menggunakan **`.ioc` target `STM32F401CCU6`** (sesuai mikrokontroler yang digunakan; sebelumnya sempat direncanakan `STM32F411CEU6` / `STM32F411CCU6` pada arsip `Firmware/LF_TED2026/`).
+![Robot Line Follower TED 2026](images/pembuatan/11-robot-jadi.jpg)
 
-## Hardware ringkas
-| Bagian | Komponen |
+---
+
+## 🏁 Tentang Lomba
+
+| | |
 |---|---|
-| MCU | STM32F411CCU6 "Black Pill" (256 KB Flash, 128 KB RAM — pengganti STM32F411CEU6 awal yang regulatornya terbakar) |
-| Sensor | Dariyan-X 16CH (dual 4-ch mux, 4 output analog) |
-| Driver | ZK-5AD dual H-bridge |
-| Layar | OLED 1.3" I2C, chip **SH1106** |
-| Daya | LiPo 3S 11.1 V, buck MP1584EN 5.1 V (ke pin 5V STM32 & Vcc 5V Sensor) |
+| **Kompetisi** | National Line Follower Competition — Tech Enthusiast Day (TED) 2026 |
+| **Penyelenggara** | Sekolah Vokasi, Universitas Gadjah Mada (UGM) |
+| **Tanggal** | 28 November 2026 |
+| **Tim** | Demi UAS Sinsis — S1 Teknik Elektro, Universitas Diponegoro |
+| **Regulasi robot** | Maks 20 × 20 × 10 cm · maks 3 kg · baterai ≤ 12 V (± 1,5 V) |
+| **Lintasan** | Garis + *obstacle*, percabangan, *checkpoint* (CP1–CP4), *time reduction*, dan area *inverse line* (garis putih di atas blok hitam) |
 
-Detail lengkap, pinout, dan aturan PCB: [dokumentasi master](dokumentasi_master_robot_line_follower_ted_2026.md).
+## 👥 Tim & Peran
 
-### Wiring terbaru
-
-| Bagian | Pin STM32 dan sinyal |
+| Nama | Kontribusi |
 |---|---|
-| Sensor | PA0 = Out1, PA1 = Out2, PA2 = Out3, PA3 = In1, PB0 = In2, PB1 = Out4 |
-| Tombol | PA7 = UP, PA6 = DOWN, PA5 = OK, PA4 = BACK, R (NRST) = HARD RESET |
-| OLED | PB7 = SDA, PB6 = SCL (I2C1) |
-| Driver motor | PA8 = D0, PA9 = D1, PA10 = D2, PA11 = D3 (TIM1_CH1–CH4) |
+| **Dumadio Digdaya** | Desain 3D robot, *programming* utama robot, sebagian proses *soldering* |
+| **Immanuel Freby** | Desain PCB atas, riset & pengadaan komponen, sebagian proses *soldering* |
+| **Faiz Ramadhan** | Desain PCB bawah, riset & pengadaan komponen, sebagian proses *soldering* |
 
-Konfigurasi `.ioc` utama kini berada di **`Line Follower Coding Utama/Line Follower Coding Utama.ioc`** (target **`STM32F401CCU6`**) dengan pemetaan pin yang sama. Seluruh codingan utama hanya ditulis di folder **`Line Follower Coding Utama/`**. `Tests/test_sensor` terverifikasi build + flash (scan berjalan, `adc_err` = 0).
+Satu modul, satu penanggung jawab. Perubahan pada modul orang lain dilakukan lewat diskusi/issue, bukan edit langsung.
 
-## Status progres
-| Modul | Status | Catatan |
-|---|---|---|
-| OLED SH1106 | 🟢 hardware & I2C OK | kabel power OLED sudah diperbaiki; wajib `100 kHz` I2C1 + delay boot `150 ms` |
-| Tombol Menu (4-button) | 🟢 teruji responsif | polling `1 kHz` di `SysTick` + debounce `12 ms` + long-press `500 ms` + antrean FIFO 8-slot |
-| Sensor 16CH | 🟢 teruji via overall | pembacaan mux 16CH terverifikasi di menu grafik/tabel `test_overall` |
-| Motor ZK-5AD | 🟢 teruji via overall | 4 kanal PWM `TIM1` (kiri/kanan, maju/mundur/coast/brake) terverifikasi |
-| Uji Overall & Buck 3.3V | 🟢 lulus | seluruh subsistem berjalan mandiri dari buck converter via `Tests/test_overall` |
+---
 
-**Data pengukuran sensor:** `Documentation/Hardware/LOG_SENSOR.md`
+## 🛠️ Perjalanan Pembuatan Robot
 
-## Struktur proyek
-```
-Line Follower Coding Utama/  Project STM32CubeIDE UTAMA (.ioc STM32F401CCU6, Core/Inc, Core/Src) — SATU-SATUNYA folder coding utama
-Firmware/LF_TED2026/         [ARSIP/STUB LAMA] Tidak dipakai lagi untuk coding utama; referensi modul awal & SETUP_CUBEIDE.md
-Tools/                       Skrip bantu (plot UART, analisis log)
-Tests/                       Firmware uji per modul (test_oled, test_sensor, test_motor, test_overall) — bukan kode utama robot
-Documentation/               PROJECT.md, Hardware/, Milestones/
-```
+Dari riset komponen sampai robot jadi — inilah prosesnya.
 
-## Tim & kepemilikan modul
-| Peran | Nama | Modul |
-|---|---|---|
-| A — Sensing & Kontrol | (isi) | sensor, calibration, pid |
-| B — Motor & Hardware | (isi) | motor, pengukuran, mekanik, lintasan uji |
-| C — UI & Sistem | (isi) | ui, buttons, storage, track, app |
+### 1. Riset & Desain
 
-Satu modul, satu pemilik. Ubah modul orang lain lewat issue/chat, bukan edit langsung.
+<table>
+<tr>
+<td width="50%"><img src="images/pembuatan/01-riset-komponen.jpg" alt="Riset komponen" /><br/><sub><b>Riset komponen</b> — memilih MCU, sensor, driver, dan komponen pendukung.</sub></td>
+<td width="50%"><img src="images/pembuatan/02-design-pcb.jpg" alt="Desain PCB" /><br/><sub><b>Desain PCB</b> — skematik & layout board di EasyEDA Pro.</sub></td>
+</tr>
+<tr>
+<td><img src="images/pembuatan/03-design-robot-pcb.jpg" alt="Desain robot dan PCB" /><br/><sub><b>Desain robot & PCB</b> — integrasi mekanik dengan board.</sub></td>
+<td><img src="images/pembuatan/04-design-final.jpg" alt="Desain final" /><br/><sub><b>Desain final</b> — revisi terakhir sebelum fabrikasi.</sub></td>
+</tr>
+</table>
 
-## Aturan Git
-- Branch per orang: `feat/sensor`, `feat/motor`, `feat/ui`. Merge ke `main` di akhir tiap fase.
-- `.ioc` hanya diubah satu orang pada satu waktu; kabari grup dulu.
-- Di file hasil generate CubeMX, tulis kode hanya di blok `USER CODE BEGIN/END`.
-- Commit: `[M2] sensor: scan mux 16 channel`.
+### 2. Fabrikasi PCB & Perakitan
 
-## Progress
-- [ ] Milestone 0 — Perencanaan & Kontrak Antarmuka (Semua, 4–6 Nov)
-- [x] Milestone 1 — Bring-up Hardware (Semua, 4–6 Nov) — terverifikasi via `Tests/test_overall` + buck `3.3 V`
-- [x] Milestone 2 — Sensor 16CH (A, 7–11 Nov) — hardware & mux terverifikasi via `Tests/test_overall`
-- [x] Milestone 3 — Driver Motor (B, 7–11 Nov) — 4 kanal PWM `TIM1` terverifikasi via `Tests/test_overall`
-- [x] Milestone 4 — OLED & Tombol (C, 7–11 Nov) — terverifikasi via `Tests/test_overall` (siap port ke `Line Follower Coding Utama/`)
-- [ ] Milestone 5 — Kalibrasi & Posisi Garis (A, 12–16 Nov)
-- [ ] Milestone 6 — Karakterisasi Motor (B, 12–16 Nov)
-- [ ] Milestone 7 — Parameter & Penyimpanan (C, 12–16 Nov)
-- [ ] Milestone 8 — Integrasi PID (A (B, C mendukung), 17–21 Nov)
-- [ ] Milestone 9 — Logika Lintasan (C (A mendukung, B lintasan uji), 17–21 Nov)
-- [ ] Milestone 10 — Tuning Lintasan (Semua, 22–25 Nov)
-- [ ] Milestone 11 — Pengujian & Regulasi (Semua, 25–26 Nov)
-- [ ] Milestone 12 — Dokumentasi (Semua (paralel), Sepanjang proyek)
+<table>
+<tr>
+<td width="50%"><img src="images/pembuatan/05-hasil-etching-pcb.jpg" alt="Hasil etching PCB" /><br/><sub><b>Hasil etching PCB</b> — proses fabrikasi board secara mandiri.</sub></td>
+<td width="50%"><img src="images/pembuatan/06-perapihan-pcb.jpg" alt="Merapikan PCB" /><br/><sub><b>Merapikan PCB</b> — pengeboran, pembersihan, dan pengecekan jalur.</sub></td>
+</tr>
+<tr>
+<td><img src="images/pembuatan/07-hardware-test.jpg" alt="Hardware test" /><br/><sub><b>Final hardware test</b> — memastikan tiap subsistem berfungsi sebelum assembly.</sub></td>
+<td><img src="images/pembuatan/10-assembly.jpg" alt="Assembly" /><br/><sub><b>Assembly</b> — menyatukan board, sensor, motor, dan mekanik.</sub></td>
+</tr>
+</table>
 
-## Gate
-- **11 Nov:** sensor terbaca, motor bergerak, menu berjalan (masing-masing berdiri sendiri)
-- **16 Nov:** tiap modul lulus tes sendiri
-- **21 Nov:** satu putaran lintasan lengkap berhasil, minimal pelan
-- **27 Nov:** freeze firmware
+### 3. Programming & Troubleshooting
 
-## Build & flash
-1. Buka project STM32CubeIDE utama di folder **`Line Follower Coding Utama/`** (`Line Follower Coding Utama/Line Follower Coding Utama.ioc`, target **`STM32F401CCU6`**) — acuan setting pin bisa merujuk ke `Firmware/LF_TED2026/SETUP_CUBEIDE.md`
-2. Tulis seluruh kode utama robot Line Follower **HANYA** di dalam `Line Follower Coding Utama/Core/Inc/` dan `Line Follower Coding Utama/Core/Src/` (TIDAK ADA coding untuk robot Line Follower di luar folder `Line Follower Coding Utama/`), lalu panggil `App_Init()` / `App_Update()` dari `Line Follower Coding Utama/Core/Src/main.c`
-3. Build dan flash via ST-Link (SWD) dari project `Line Follower Coding Utama/`
+<table>
+<tr>
+<td width="50%"><img src="images/pembuatan/09-programming.jpg" alt="Programming robot" /><br/><sub><b>Programming</b> — firmware STM32CubeIDE: sensor, PID, motor, UI OLED.</sub></td>
+<td width="50%"><img src="images/pembuatan/08-troubleshoot-driver.jpg" alt="Troubleshoot motor driver" /><br/><sub><b>Troubleshoot motor driver</b> — board driver ZK-5AD sempat rusak dan diganti.</sub></td>
+</tr>
+</table>
+
+### 4. Robot & Tim
+
+<table>
+<tr>
+<td width="50%"><img src="images/pembuatan/11-robot-jadi.jpg" alt="Foto robot" /><br/><sub><b>Robot Line Follower</b> — siap bertanding.</sub></td>
+<td width="50%"><img src="images/pembuatan/12-tim.jpg" alt="Tim Demi UAS Sinsis" /><br/><sub><b>Tim Demi UAS Sinsis</b>.</sub></td>
+</tr>
+</table>
+
+---
+
+## 🏆 Hari H Lomba (28 November 2026)
+
+Hari pelaksanaan lomba di Sekolah Vokasi UGM — persiapan *paddock*, *practice run*, dan babak pertandingan.
+
+<table>
+<tr>
+<td width="33%"><img src="images/harih/harih-06-20261128-085042.jpg" alt="Persiapan hari H" /><br/><sub>Persiapan & setup di lokasi lomba.</sub></td>
+<td width="33%"><img src="images/harih/harih-07-20261128-160151.jpg" alt="Sesi lomba" /><br/><sub>Sesi pertandingan berlangsung.</sub></td>
+<td width="33%"><img src="images/harih/harih-10-20261128-183501.jpg" alt="Suasana lomba" /><br/><sub>Suasana kompetisi.</sub></td>
+</tr>
+<tr>
+<td><img src="images/harih/harih-14-IMG-20261128-WA0032.jpg" alt="Arena lomba" /><br/><sub>Arena lintasan.</sub></td>
+<td><img src="images/harih/harih-22-IMG-6705.jpg" alt="Aksi robot" /><br/><sub>Aksi robot di lintasan.</sub></td>
+<td><img src="images/harih/harih-41-Salinan-IMG-2877.jpg" alt="Tim di hari H" /><br/><sub>Momen tim di hari H.</sub></td>
+</tr>
+</table>
+
+> 📸 **Galeri lengkap hari H** (49 foto) tersedia di folder Google Drive tim — tautan di bagian [Galeri & Tautan](#-galeri--tautan).
+
+## 📊 Hasil
+
+Kami **belum berhasil meraih kemenangan** di TED 2026, namun seluruh proses — dari riset, fabrikasi PCB, *troubleshooting* perangkat keras, sampai integrasi firmware — menjadi pengalaman belajar yang sangat berharga bagi tim, khususnya dalam kerja sama tim, manajemen waktu, dan penyelesaian masalah nyata pada sistem *embedded*.
+
+---
+
+## ⚙️ Dokumentasi Teknis
+
+Detail perangkat keras (pinout, arsitektur daya, aturan PCB), firmware, aturan git, serta milestone pengembangan dipindahkan ke dokumen terpisah:
+
+| Dokumen | Isi |
+|---|---|
+| [Technical Documentation](Documentation/TECHNICAL.md) | Hardware ringkas, wiring, status modul, milestone, build & flash |
+| [PROJECT.md](Documentation/PROJECT.md) | Kontrak antarmuka & aturan tim |
+| [Hardware/README.md](Documentation/Hardware/README.md) | Wiring & referensi hardware |
+| [Hardware/LOG_SENSOR.md](Documentation/Hardware/LOG_SENSOR.md) | Log pengukuran sensor 16CH |
+| [Master Blueprint](dokumentasi_master_robot_line_follower_ted_2026.md) | Dokumentasi teknis lengkap (BOM, pinout, skematik blok) |
+
+## 💰 Pengeluaran Tim
+
+Rincian biaya komponen dan keperluan lomba: [Documentation/PENGELUARAN.md](Documentation/PENGELUARAN.md)
+
+**Spreadsheet (sumber langsung):** [Spreadsheet Pengeluaran Tim](https://docs.google.com/spreadsheets/d/1Bc5xmf8NtnKksMi5kN_OPVmL0QCR8QF7Jzz_UHVTNKU/edit?usp=sharing)
+
+---
+
+## 🔗 Galeri & Tautan
+
+| Album | Tautan |
+|---|---|
+| 📷 Foto Dokumentasi Pembuatan Robot | [Google Drive](https://drive.google.com/drive/folders/1_nS33PYO0scsraXz1h3xQT-tlxPefEFO?usp=sharing) |
+| 📷 Hari H Lomba | [Google Drive](https://drive.google.com/drive/folders/1ONPoF-hn-YihbEMSqYPLSZAD9R9QYNm8?usp=drive_link) |
+| 💰 Spreadsheet Pengeluaran Tim | [Google Sheets](https://docs.google.com/spreadsheets/d/1Bc5xmf8NtnKksMi5kN_OPVmL0QCR8QF7Jzz_UHVTNKU/edit?usp=sharing) |
+
+---
+
+*Dokumentasi ini dibuat untuk keperluan portofolio tim. Foto-foto tersimpan di folder [`images/`](images/) dan telah dikompres untuk web.*
